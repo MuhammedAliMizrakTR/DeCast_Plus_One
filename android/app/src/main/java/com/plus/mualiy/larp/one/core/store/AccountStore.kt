@@ -195,6 +195,11 @@ class AccountStore(context: Context) {
         get() = prefs.getBoolean("include_experimental", false)
         set(v) { prefs.edit().putBoolean("include_experimental", v).apply() }
 
+    /** auto = WireGuard first with MASQUE TCP 443 fallback; or force one. */
+    var transportMode: String
+        get() = prefs.getString("transport_mode", "auto") ?: "auto"
+        set(v) { prefs.edit().putString("transport_mode", v).apply() }
+
     private fun b64(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP)
     private fun unb64(s: String) = Base64.decode(s, Base64.DEFAULT)
 }

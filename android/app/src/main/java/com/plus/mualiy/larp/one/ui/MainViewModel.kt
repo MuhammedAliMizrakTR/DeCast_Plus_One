@@ -125,4 +125,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             refresh()
         }
     }
+
+    fun setTransportMode(mode: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            store.transportMode = mode
+        }
+    }
 }

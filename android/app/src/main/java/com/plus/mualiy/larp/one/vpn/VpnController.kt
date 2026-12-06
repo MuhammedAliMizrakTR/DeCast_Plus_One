@@ -9,7 +9,16 @@ import kotlinx.coroutines.flow.StateFlow
  */
 object VpnController {
 
-    enum class Status { DISCONNECTED, CONNECTING, VERIFYING, CONNECTED, ERROR }
+    enum class Status { DISCONNECTED, CONNECTING, VERIFYING, CONNECTED, RETRYING, ERROR }
+
+    enum class Transport(val id: String, val label: String) {
+        WIREGUARD("wireguard", "WireGuard · UDP"),
+        MASQUE("masque", "MASQUE · TCP 443");
+
+        companion object {
+            fun fromId(id: String?): Transport? = entries.firstOrNull { it.id == id }
+        }
+    }
 
     data class ConnectionInfo(
         val status: Status = Status.DISCONNECTED,
@@ -20,6 +29,9 @@ object VpnController {
         val attempt: Int = 0,
         val maxAttempts: Int = 0,
         val message: String? = null,
+        val transport: String? = null,    // Transport.id of the live tunnel
+        val phase: String? = null,        // dynamic-mode detail line
+        val round: Int = 0,               // dynamic retry round counter
         val txBytes: Long = 0,
         val rxBytes: Long = 0,
         val connectedAt: Long = 0L,
@@ -27,6 +39,8 @@ object VpnController {
         val countryLabel: String get() = ColoDb.countryName(exitLoc ?: country)
         val flag: String get() = ColoDb.flag(exitLoc ?: country)
         val coloLabel: String get() = ColoDb.lookup(colo)?.label ?: (colo ?: "—")
+        val transportLabel: String
+            get() = Transport.fromId(transport)?.label ?: "—"
     }
 
     private val _state = MutableStateFlow(ConnectionInfo())
