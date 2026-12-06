@@ -53,38 +53,39 @@ jobs:
           set -o pipefail
           ./gradlew :app:assembleRelease --stacktrace 2>&1 | tee gradle-assemble.log
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
-          cp "$APK" "DeCastOne-1.1.0-release.apk"
+          cp "$APK" "DeCastOne-2.0.0-release.apk"
           echo "Built: $APK"
-          ls -la DeCastOne-1.1.0-release.apk
+          ls -la DeCastOne-2.0.0-release.apk
 
       - name: Verify APK signature
         working-directory: android
         run: |
           APKSIGNER=$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner | sort -V | tail -n 1)
-          "$APKSIGNER" verify --print-certs DeCastOne-1.1.0-release.apk
+          "$APKSIGNER" verify --print-certs DeCastOne-2.0.0-release.apk
 
-      - name: Create GitHub Release android-v1.1.0 (main only)
+      - name: Create GitHub Release android-v2.0.0 (main only)
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         working-directory: android
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
-          NOTES="DeCast One Android v1.1.0 (hotfix) — paket: com.plus.mualiy.larp.one
-          - MIUI/HyperOS temasi: katı kartlar, buyuk baslıklar, dock — stabil arayuz
-          - Dinamik basari modu: surekli yeniden deneme + otomatik transport dususu
-          - MASQUE (CONNECT-IP) TCP 443 destegi: UDP engelliyse TCP 443 uzerinden tunel
-          - Egress duzeltmeleri: protect'li tarama soketleri, handshake beklemesi, trace yeniden denemeleri
-          - MTU 1280 sabit (WireGuard-guvenli), versionName 1.1.0 (11000)
-          - 1.0 surumu prerelease'e alindi"
-          if gh release view android-v1.1.0 >/dev/null 2>&1; then
-            gh release upload android-v1.1.0 DeCastOne-1.1.0-release.apk --clobber
+          NOTES="DeCast One Android v2.0.0 — paket: com.plus.mualiy.larp.one
+          - Yeni mimari: UrbanVPN -> WARP zinciri (cift hop) — secilen ulkeden UrbanVPN,
+            ayni ulkeden WARP cikisi: cihaz > UrbanVPN <ulke> > WARP > internet
+          - Material 3 Expressive tasarim dili (canli renkler, cesur sekiller)
+          - 80 ulke sabit liste (UrbanVPN altyapisi)
+          - Dinamik basari modu: zincir > dogrudan MASQUE > WireGuard; backoff ile surekli deneme
+          - MTU 1280 sabit; MASQUE CONNECT-IP TCP 443; tam VpnService
+          - Not: UrbanVPN altyapisi trafik verisi toplayabilir (bkz. ayarlar gizlilik notu)"
+          if gh release view android-v2.0.0 >/dev/null 2>&1; then
+            gh release upload android-v2.0.0 DeCastOne-2.0.0-release.apk --clobber
           else
-            gh release create android-v1.1.0 \
+            gh release create android-v2.0.0 \
               --target "$GITHUB_SHA" \
-              --title "DeCast One Android v1.1.0 (hotfix)" \
+              --title "DeCast One Android v2.0.0" \
               --notes "$NOTES" \
-              DeCastOne-1.1.0-release.apk
+              DeCastOne-2.0.0-release.apk
           fi
 
       - name: Collect debug logs
@@ -141,8 +142,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DeCastOne-1.1.0-release
-          path: android/DeCastOne-1.1.0-release.apk
+          name: DeCastOne-2.0.0-release
+          path: android/DeCastOne-2.0.0-release.apk
 
   python-tests:
     name: Python reference suite

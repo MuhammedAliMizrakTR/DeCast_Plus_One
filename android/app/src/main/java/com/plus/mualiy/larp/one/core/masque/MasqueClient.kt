@@ -23,6 +23,12 @@ class MasqueClient(
     private val port: Int = 443,
     private val authToken: String,
     private val protector: VpnService?,
+    /**
+     * 2.0 chain mode: a pre-connected TCP tunnel (e.g. UrbanVPN HTTP CONNECT
+     * hop) to host:port. When set, no direct dial happens — TLS is layered on
+     * top of this socket instead.
+     */
+    private val preConnectedSocket: Socket? = null,
 ) {
     companion object {
         const val CLIENT_VERSION = "a-6.38.9-5641"
@@ -38,11 +44,12 @@ class MasqueClient(
     var onIpPacket: ((ByteArray) -> Unit)? = null
 
     fun connect(timeoutMs: Int = 15_000) {
-        val plain = Socket()
-        protector?.protect(plain)
-        plain.tcpNoDelay = true
-        plain.connect(InetSocketAddress(host, port), timeoutMs)
-        plain.soTimeout = 0
+        val plain = preConnectedSocket ?: Socket().also { s ->
+            protector?.protect(s)
+            s.tcpNoDelay = true
+            s.connect(InetSocketAddress(host, port), timeoutMs)
+            s.soTimeout = 0
+        }
 
         val ctx = SSLContext.getInstance("TLS").apply { init(null, null, SecureRandom()) }
         val ssl = ctx.socketFactory.createSocket(plain, host, port, true) as SSLSocket
