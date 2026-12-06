@@ -26,7 +26,9 @@ jobs:
 
       - name: Unit tests (protocol vectors + loopback session)
         working-directory: android
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
+        run: |
+          set -o pipefail
+          ./gradlew :app:testDebugUnitTest --stacktrace 2>&1 | tee gradle-tests.log
 
       - name: Generate release keystore (ephemeral CI key)
         working-directory: android
@@ -44,7 +46,8 @@ jobs:
           KEY_ALIAS: decastone
           KEY_PASSWORD: decastone123
         run: |
-          ./gradlew :app:assembleRelease --stacktrace
+          set -o pipefail
+          ./gradlew :app:assembleRelease --stacktrace 2>&1 | tee gradle-assemble.log
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           cp "$APK" "DeCastOne-1.0.0-release.apk"
           echo "Built: $APK"
@@ -55,6 +58,21 @@ jobs:
         run: |
           APKSIGNER=$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner | sort -V | tail -n 1)
           "$APKSIGNER" verify --print-certs DeCastOne-1.0.0-release.apk
+
+      - name: Collect debug logs
+        if: always()
+        working-directory: android
+        run: |
+          mkdir -p ci-logs
+          cp -r gradle-tests.log gradle-assemble.log ci-logs/ 2>/dev/null || true
+          cp -r app/build/reports ci-logs/reports 2>/dev/null || true
+          ls -la ci-logs/ || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-logs
+          path: android/ci-logs/
 
       - uses: actions/upload-artifact@v4
         with:
