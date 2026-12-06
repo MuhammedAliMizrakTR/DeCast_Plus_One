@@ -63,8 +63,9 @@ fun ECard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(cornerRadius),
         color = fill,
-        content = content,
-    )
+    ) {
+        Column(content = content)
+    }
 }
 
 @Composable
