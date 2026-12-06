@@ -8,6 +8,10 @@ on:
     paths: ["android/**"]
   workflow_dispatch:
 
+permissions:
+  contents: write
+  pull-requests: write
+
 jobs:
   android:
     name: Test & build signed release APK
@@ -67,6 +71,21 @@ jobs:
           cp -r gradle-tests.log gradle-assemble.log ci-logs/ 2>/dev/null || true
           cp -r app/build/reports ci-logs/reports 2>/dev/null || true
           ls -la ci-logs/ || true
+
+      - name: Post failure log to PR
+        if: failure() && github.event_name == 'pull_request'
+        working-directory: android
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "### \u274c CI build log tail (run ${{ github.run_id }})"
+            echo '```'
+            tail -n 60 gradle-tests.log 2>/dev/null || echo "no gradle-tests.log"
+            tail -n 40 gradle-assemble.log 2>/dev/null || true
+            echo '```'
+          } > /tmp/ci-comment.md
+          gh pr comment ${{ github.event.pull_request.number }} --body-file /tmp/ci-comment.md
 
       - uses: actions/upload-artifact@v4
         if: always()
