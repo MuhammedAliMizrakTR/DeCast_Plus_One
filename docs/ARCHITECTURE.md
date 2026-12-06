@@ -1,6 +1,28 @@
 # DeCast One — Mimari
 
-> Mualiy Labs V3 · Ülke seçimli Cloudflare WARP/One VPN
+> Mualiy Labs V3 · Ülke seçimli Cloudflare WARP/One VPN · Android 2.1
+
+## Android 2.1 — dört adımlı çıkış merdiveni
+
+```
+              ┌─ (1) UrbanVPN LinkX ── WireGuard/UDP ──► WARP (iç içe UDP) ─┐
+seçilen ülke ─┼─ (2) UrbanVPN HTTPS  ── CONNECT/TLS443 ──► WARP MASQUE ────┤──► internet
+              ├─ (3) doğrudan WARP WireGuard (sıralı uçlar) ────────────────┤
+              └─ (4) doğrudan WARP MASQUE (TCP 443) ────────────────────────┘
+                         her başarı /cdn-cgi/trace: loc + warp=on ile kanıtlanır
+```
+
+- **(1)** `UrbanApi` anonim kayıt + `accs` token + `/api/wg/peers/register` ile
+  ücretsiz peer alır. `UrbanWgTunnel` Noise_IKpsk2 el sıkışmasını yapar;
+  WARP datagramları `Ipv4Udp` ile sarılıp Urban oturumuyla şifrelenir. Dönüşte
+  iç IPv4/UDP ayrıştırılır ve `Engine`'e verilir (`UrbanInnerTransport`).
+- **(2)** DPI/linkX arızasında `UrbanHop` HTTP CONNECT (gerekiyorsa proxy'ye TLS)
+  açar; `MasqueClient` TLS 443 üzerinden CONNECT-IP konuşur. H2 katmanı
+  SETTINGS/WINDOW_UPDATE akış kontrolünü uygular.
+- **(3–4)** Zincir kurulamazsa doğrudan WARP; `Selector` rank → verify → learn.
+- `LarpVpnService` her turda TUN/tunnel'ları sıfırlar, tek `connectJob` tutar,
+  canlı metrik/log yayınlar ve `stopService` ile çökmeden kapanır.
+- `VpnController` UI sözleşmesidir: durum, taşıma, hop'lar, bayt/hız, log.
 
 ## Modül Haritası
 

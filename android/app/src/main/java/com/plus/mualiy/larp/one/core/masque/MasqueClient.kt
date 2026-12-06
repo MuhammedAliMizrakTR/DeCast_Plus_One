@@ -81,6 +81,7 @@ class MasqueClient(
             ":path" to "/",
             "authorization" to "Bearer $authToken",
             "cf-client-version" to CLIENT_VERSION,
+            "capsule-protocol" to "?1",           // RFC 9484 CONNECT-IP
             "user-agent" to USER_AGENT,
         )
         conn.sendHeaders(1, headers)

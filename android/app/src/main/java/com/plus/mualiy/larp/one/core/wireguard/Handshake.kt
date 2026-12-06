@@ -77,6 +77,7 @@ object Handshake {
         ck = ck3
         val timestamp = Crypto.tai64n(nowMillis)
         val encTs = Crypto.aeadSeal(k2, Crypto.ZERO_NONCE_12, timestamp, h)
+        h = hash(h, encTs)
 
         val body = ByteArray(116)
         body[0] = MSG_INITIATION.toByte()
@@ -283,10 +284,10 @@ object Handshake {
         private var recvWindow = 0L // bitmap of last 64
 
         /** Seal one transport message (empty plaintext = keepalive). */
-        fun seal(plaintext: ByteArray): Pair<Long, ByteArray> {
+        fun seal(plaintext: ByteArray): Pair<Long, ByteArray> = synchronized(this) {
             val counter = sendCounter++
             val ct = Crypto.aeadSeal(sendKey, Crypto.transportNonce(counter), plaintext, ByteArray(0))
-            return counter to ct
+            counter to ct
         }
 
         /** Open one transport message; rejects replays. */

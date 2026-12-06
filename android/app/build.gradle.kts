@@ -17,8 +17,8 @@ android {
         applicationId = "com.plus.mualiy.larp.one"
         minSdk = 24
         targetSdk = 37
-        versionCode = 20000         // 2.0.0 → 2_00_00
-        versionName = "2.0.0"
+        versionCode = 21000         // 2.1.0 → 2_10_00
+        versionName = "2.1.0"
     }
 
     signingConfigs {

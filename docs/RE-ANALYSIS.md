@@ -252,3 +252,94 @@ otomatik yakalar ve yeni endpoint'e geçer — **statik tablolar değil, kanıt*
 - bepass-org/warp-plus — prefix/port envanteri, `ipscanner`
 - XTLS Project X — WARP/MASQUE uç nokta haritası (port aralıkları, 162.159.198.x)
 - Saha raporları: prefix→colo gözlemleri (ARN/DME ayrışması), IPv4/IPv6 colo farkı
+
+
+---
+
+## 8. Android 2.1 — UrbanVPN LinkX (WireGuard) → WARP
+
+Bu bölüm, 2.0'daki HTTP CONNECT zincirinin yerini alan iki yolu ve DPI
+davranışını belgeler. Tüm uç noktalar UrbanVPN'in kendi istemcilerinden
+(vendor tarayıcı eklentisi + Android uygulaması) tersine mühendislikle
+çıkarılmıştır; resmî API değildir ve haber verilmeden değişebilir.
+
+### 8.1 Ücretsiz kayıt ve token akışı
+
+```
+POST https://api-pro.urban-vpn.com/rest/v1/registrations/clientApps/
+     URBAN_VPN_BROWSER_EXTENSION/users/anonymous        → anonm token
+POST https://api-pro.urban-vpn.com/rest/v1/security/tokens/accs
+     Authorization: Bearer <anonm>                      → accs token (HS256)
+GET  https://stats.urban-vpn.com/api/rest/v2/entrypoints/countries
+     Authorization: Bearer <accs>                       → ülke + sunucu listesi
+POST https://api-pro.urban-vpn.com/rest/v1/security/tokens/accs-proxy
+     {"type":"accs-proxy","signature":"<server>"}       → CONNECT kullanıcı adı
+```
+
+Token süresi **sunucu saatine** göre imzalanır; istemci `Date` başlığından
+saat kaymasını ölçüp düzeltir (yoksa geçerli token "süresi dolmuş" görünür).
+Proxy parolası vendor istemcisinde sabittir: `1`.
+
+### 8.2 LinkX = gerçek WireGuard peer exchange
+
+Android istemcisi proxy kullanmaz; **WireGuard peer'ı** kiralar:
+
+```
+GET  https://config-toolbar.urban-vpn.com/rest/v1/configs/vpn
+     ?app=URBAN_VPN_UNBLOCKER_ANDROID_APPLICATION&country=XX
+     → features[] içinde auto_vpn_protocol = "wg"
+
+POST https://api-pro.urban-vpn.com/rest/v1/api/wg/peers/register
+     Authorization: Bearer <accs>
+     {"clientPublicKey":"<X25519 b64>","wg":{"country":"XX"}}
+     → peer public key, endpoint (host:port), atanan istemci adresi,
+       opsiyonel preshared key, DNS, MTU
+
+POST https://api-pro.urban-vpn.com/rest/v1/api/wg/peers/disconnect
+     {"clientPublicKey":"<...>","wg":{}}                 (iyi niyet temizliği)
+```
+
+Yanıt şeması protobuf kökenli ve alan adları garanti değildir; istemci
+`publicKey/peerPublicKey/serverPublicKey`, `endpoint/serverEndpoint/host`,
+`address/clientAddress/ipv4`, `presharedKey`, `dns`, `mtu` gibi yaygın
+yazımları iç içe arayarak kabul eder. Kullanılabilir alan yoksa **sessizce
+bozuk tünel kurmak yerine** hata verir. Kayıt servisi zaman zaman
+`503 WireGuard Unavailable` döndürür; bu, isteğin değil servisin arızasıdır.
+
+### 8.3 WARP'ı yeni IP üzerinden taşımak
+
+İki katman da UDP olduğu için TCP/IP yığını gerekmez:
+
+```
+WARP WG paketi (≤1280 B)
+   └─ IPv4(20) + UDP(8)      kaynak = Urban'ın atadığı adres, hedef = WARP ucu
+        └─ Urban WG transport (ChaCha20-Poly1305, sayaç nonce)
+             └─ UDP → Urban edge
+```
+
+Dönüş yolu: Urban edge → UDP → şifre çöz → IPv4/UDP ayrıştır → WARP motoru →
+TUN. Böylece Cloudflare WARP oturumu UrbanVPN çıkış IP'sinden sonlanır;
+`/cdn-cgi/trace` `warp=on` ve `loc=<ülke>` gösterir.
+
+### 8.4 DPI: UDP engellenirse HTTPS yolu
+
+Sansürlü ağlarda sıra:
+
+1. UrbanWG el sıkışması 5 s aralıkla 4 kez denenir; yanıt yoksa (UDP filtresi)
+   veya kayıt 503 ise LinkX bırakılır.
+2. `UrbanHop` CONNECT tüneli açılır: önce yayınlanan proxy portu (genelde 8080),
+   olmazsa **aynı host üzerinde 443 ve 8443'te TLS** denenir.
+3. Bu tünelin içinden `engage.cloudflareclient.com:443`'e TLS + HTTP/2
+   CONNECT-IP (MASQUE, `capsule-protocol: ?1`) konuşulur. Paketler dışarıdan
+   bakıldığında sıradan bir HTTPS akışıdır.
+
+Böylece "WireGuard başarısız → HTTPS'ten devam" kuralı, aynı ülke çıkışını
+koruyarak uygulanır. Son çare olarak doğrudan WARP WireGuard/MASQUE denir.
+
+### 8.5 Doğrulama ve öğrenme
+
+`probeTrace()` tünel kurulduktan sonra `https://www.cloudflare.com/cdn-cgi/trace`
+ve `https://1.1.1.1/cdn-cgi/trace` adreslerini **tünel içinden** okur
+(keep-alive kapalı). `loc` hedefle eşleşmiyorsa bağlantı başarısız sayılır,
+gözlem `endpoint_cache.json` eşdeğerine yazılır ve sonraki turda sıralama
+değişir. Kanıtsız "bağlandı" durumu yoktur.

@@ -1,31 +1,58 @@
 package com.plus.mualiy.larp.one.core.urban
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 
 /**
- * UrbanVPN backend client — reverse-engineered from the vendor's browser
- * extension (reference: github.com/mingoming43/uvpn). Flow:
+ * UrbanVPN backend client — reverse engineered from the vendor's own clients
+ * (browser extension token flow + Android app WireGuard peer exchange).
  *
- *  1. anonymous registration  → auth token ("anonm")
- *  2. security token exchange → "accs" token
- *  3. countries/server list   → per-server `signature`
- *  4. proxy token exchange    → "accs-proxy" token (HTTP proxy username)
+ * Control-plane flow (all free, no account):
  *
- * The proxy password is the literal string "1". No telemetry endpoints are
- * contacted. Note: UrbanVPN's privacy policy applies to this traffic.
+ *  1. anonymous registration      → auth token ("anonm")
+ *  2. security token exchange     → "accs" token (HS256, short lived)
+ *  3. country/server list         → per-server `signature`
+ *  4. proxy token exchange        → "accs-proxy" token (HTTP CONNECT username)
+ *  5. WireGuard peer registration → peer public key + endpoint + assigned IP
+ *
+ * Two data planes are offered by the vendor and both are implemented:
+ *
+ *  - **Urban LinkX (WireGuard)** — step 5. Real UDP tunnel; used by 2.1 as the
+ *    preferred hop because it also carries WARP's UDP packets (see
+ *    [UrbanWgTunnel]).
+ *  - **HTTP CONNECT proxy** — steps 1–4. Used as the DPI-resistant fallback:
+ *    the proxy tunnel can carry Cloudflare MASQUE over TCP 443 (TLS), which is
+ *    indistinguishable from ordinary HTTPS.
+ *
+ * UrbanVPN's privacy policy applies to this traffic; the app states it on the
+ * settings screen. No telemetry endpoints are ever contacted.
  */
 object UrbanApi {
     private const val AUTH_BASE = "https://api-pro.urban-vpn.com/rest/v1"
     private const val STATS_BASE = "https://stats.urban-vpn.com/api/rest/v2"
+    private const val CONFIG_BASE = "https://config-toolbar.urban-vpn.com/rest/v1"
+
     private const val CLIENT_APP = "URBAN_VPN_BROWSER_EXTENSION"
+    private const val WG_CLIENT_APP = "URBAN_VPN_UNBLOCKER_ANDROID_APPLICATION"
+    private const val BROWSER = "CHROME"
 
     /** HTTP proxy basic-auth password (fixed by the vendor's own client). */
     const val PROXY_PASSWORD = "1"
 
-    data class Token(val value: String, val expiresAtMs: Long)
+    /** Peer-registration body used by the Android client. */
+    private const val WG_REGISTER = "/api/wg/peers/register"
+    private const val WG_DISCONNECT = "/api/wg/peers/disconnect"
+
+    data class Token(val value: String, val expiresAtMs: Long) {
+        fun isValid(marginMs: Long = 60_000L, nowMs: Long = System.currentTimeMillis()): Boolean =
+            value.isNotBlank() && (expiresAtMs <= 0L || expiresAtMs - marginMs > nowMs)
+    }
 
     data class Server(
         val countryIso2: String,
@@ -36,7 +63,56 @@ object UrbanApi {
         val signature: String,
     )
 
+    /** A registered UrbanVPN WireGuard peer, ready for [UrbanWgTunnel]. */
+    data class WireGuardConfig(
+        val countryIso2: String,
+        val privateKey: ByteArray,
+        val publicKey: ByteArray,
+        val peerPublicKey: String,
+        val presharedKey: String,
+        val endpointHost: String,
+        val endpointPort: Int,
+        val address: String,
+        val dns: String,
+        val mtu: Int,
+        val allowedIps: String,
+    )
+
     class UrbanApiException(message: String) : Exception(message)
+
+    /** True when the vendor reports its WireGuard backend as down (503). */
+    fun isBackendDown(e: Throwable?): Boolean {
+        val m = e?.message ?: return false
+        return m.contains("WireGuard Unavailable", true) || m.contains("503")
+    }
+
+    // -- session cache -------------------------------------------------------
+
+    private val lock = Any()
+    private var skewMs: Long = 0L
+    private var cachedAuth: Token? = null
+    private var cachedSecurity: Token? = null
+    private var cachedServers: List<Server> = emptyList()
+
+    fun resetSession() = synchronized(lock) {
+        cachedAuth = null
+        cachedSecurity = null
+        cachedServers = emptyList()
+    }
+
+    /**
+     * Anonymous login. Reuses the security token while it is still valid so a
+     * reconnect storm (chain → fallback → retry) does not re-register every
+     * time, which is what the vendor's own app does too.
+     */
+    fun securityToken(force: Boolean = false): Token = synchronized(lock) {
+        val now = System.currentTimeMillis()
+        if (!force && cachedSecurity?.isValid(nowMs = now) == true) return cachedSecurity!!
+        val auth = if (!force && cachedAuth?.isValid(nowMs = now) == true) cachedAuth!! else {
+            registerAnonymous().also { cachedAuth = it }
+        }
+        getSecurityToken(auth.value).also { cachedSecurity = it }
+    }
 
     // -- tokens -------------------------------------------------------------
 
@@ -45,7 +121,7 @@ object UrbanApi {
             "POST", "$AUTH_BASE/registrations/clientApps/$CLIENT_APP/users/anonymous",
             JSONObject().put(
                 "clientApp",
-                JSONObject().put("name", CLIENT_APP).put("browser", "CHROME"),
+                JSONObject().put("name", CLIENT_APP).put("browser", BROWSER),
             ),
             token = null,
         )
@@ -77,6 +153,15 @@ object UrbanApi {
 
     fun listServers(securityToken: String): List<Server> =
         parseServers(request("GET", "$STATS_BASE/entrypoints/countries", null, securityToken))
+
+    /** Cached server list so the picker and the service agree without extra calls. */
+    fun servers(): List<Server> = synchronized(lock) {
+        if (cachedServers.isNotEmpty()) return cachedServers
+        val token = securityToken()
+        val list = listServers(token.value)
+        if (list.isNotEmpty()) cachedServers = list
+        return list
+    }
 
     /** Pure JSON → servers projection (unit-testable without the network). */
     fun parseServers(root: JSONObject): List<Server> {
@@ -111,8 +196,126 @@ object UrbanApi {
     /** First server of the requested country (prefix match as a fallback). */
     fun pickServer(servers: List<Server>, iso2: String): Server? {
         val code = iso2.uppercase()
-        return servers.firstOrNull { it.countryIso2 == code }
+        return servers.firstOrNull { it.countryIso2 == code && it.ip.isNotBlank() }
+            ?: servers.firstOrNull { it.countryIso2 == code }
             ?: servers.firstOrNull { it.countryIso2.startsWith(code) }
+    }
+
+    // -- WireGuard peer exchange -------------------------------------------
+
+    /** Which tunnel backend the vendor uses for a country: "wg" when LinkX. */
+    fun protocol(countryIso2: String): String {
+        val q = "$CONFIG_BASE/configs/vpn?app=$WG_CLIENT_APP&country=${countryIso2.uppercase()}"
+        val root = request("GET", q, null, token = null)
+        val features: JSONArray = root.optJSONArray("features") ?: return ""
+        for (i in 0 until features.length()) {
+            val f = features.optJSONObject(i) ?: continue
+            if (f.optString("name") == "auto_vpn_protocol") return f.optString("value")
+        }
+        return ""
+    }
+
+    /** Registers a free WireGuard peer and returns the ready-to-dial config. */
+    fun registerPeer(countryIso2: String, keys: com.plus.mualiy.larp.one.core.crypto.Crypto.KeyPair): WireGuardConfig {
+        val token = securityToken()
+        val body = JSONObject()
+            .put("clientPublicKey", keys.publicKey.toB64())
+            .put("wg", JSONObject().put("country", countryIso2.uppercase()))
+        val raw = request("POST", AUTH_BASE + WG_REGISTER, body, token.value, rawBody = true)
+        val cfg = parsePeer(raw.optJSONObject("raw") ?: raw, countryIso2)
+        return cfg.copy(privateKey = keys.privateKey, publicKey = keys.publicKey)
+    }
+
+    /** Best-effort peer release; the peer expires server-side anyway. */
+    fun releasePeer(publicKey: ByteArray) {
+        runCatching {
+            val token = securityToken()
+            request(
+                "POST", AUTH_BASE + WG_DISCONNECT,
+                JSONObject()
+                    .put("clientPublicKey", publicKey.toB64())
+                    .put("wg", JSONObject()),
+                token.value,
+            )
+        }
+    }
+
+    /**
+     * Pure parser for the peer-registration reply. The reply is a
+     * protobuf-backed JSON blob whose field names are not documented; like the
+     * reference client we accept the usual WireGuard spellings and walk nested
+     * objects, then fail loudly instead of producing a dead tunnel.
+     */
+    fun parsePeer(root: JSONObject, countryIso2: String): WireGuardConfig {
+        val status = root.optInt("status", 0)
+        if (status >= 400) {
+            throw UrbanApiException("WireGuard: " + (root.optString("message").ifBlank {
+                root.optString("error").ifBlank { "status $status" }
+            }))
+        }
+        val peerKey = firstString(root, "publicKey", "peerPublicKey", "serverPublicKey", "remotePublicKey")
+        var endpoint = firstString(root, "endpoint", "serverEndpoint", "serverAddress", "host")
+        val psk = firstString(root, "presharedKey", "preSharedKey", "preshared")
+        val allowed = firstString(root, "allowedIPs", "allowedIps", "allowed")
+        val address = firstString(root, "address", "clientAddress", "internalAddress", "ipv4", "ipAddress")
+        val dns = firstString(root, "dns", "dnsServers", "nameservers")
+        val portStr = firstString(root, "port", "serverPort")
+        val mtuStr = firstString(root, "mtu")
+
+        if (endpoint.isNotBlank() && !endpoint.contains(":")) {
+            if (portStr.isNotBlank()) endpoint = "$endpoint:$portStr"
+            else endpoint = "$endpoint:51820"
+        }
+        if (peerKey.isBlank() || endpoint.isBlank()) {
+            throw UrbanApiException(
+                "UrbanVPN WireGuard: peer reply has no usable endpoint/key " +
+                    "(key=${peerKey.take(6)}…, endpoint=$endpoint)"
+            )
+        }
+        val host = endpoint.substringBeforeLast(':')
+        val port = endpoint.substringAfterLast(':', "51820").toIntOrNull() ?: 51820
+        val addr = address.substringBefore('/').substringBefore(',').trim()
+        if (addr.isBlank()) {
+            throw UrbanApiException("UrbanVPN WireGuard: peer reply has no client address")
+        }
+        return WireGuardConfig(
+            countryIso2 = countryIso2.uppercase(),
+            privateKey = ByteArray(0),
+            publicKey = ByteArray(0),
+            peerPublicKey = peerKey,
+            presharedKey = psk,
+            endpointHost = host,
+            endpointPort = port,
+            address = addr,
+            dns = dns.ifBlank { "1.1.1.1" },
+            mtu = mtuStr.toIntOrNull()?.takeIf { it in 576..1420 } ?: 1420,
+            allowedIps = allowed.ifBlank { "0.0.0.0/0" },
+        )
+    }
+
+    /** First non-empty string under any of [keys], searching nested JSON. */
+    internal fun firstString(value: Any?, vararg keys: String): String {
+        when (value) {
+            is JSONObject -> {
+                for (k in keys) {
+                    val s = value.optString(k)
+                    if (s.isNotBlank()) return s
+                }
+                val it = value.keys()
+                while (it.hasNext()) {
+                    val s = firstString(value.opt(it.next()), *keys)
+                    if (s.isNotBlank()) return s
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until value.length()) {
+                    val s = firstString(value.opt(i), *keys)
+                    if (s.isNotBlank()) return s
+                }
+            }
+            is String -> if (value.isNotBlank()) return value
+        }
+        return ""
     }
 
     // -- plumbing -----------------------------------------------------------
@@ -120,10 +323,18 @@ object UrbanApi {
     private fun token(json: JSONObject, what: String): Token {
         val value = json.optString("value")
         if (value.isBlank()) throw UrbanApiException("$what: empty token value")
-        return Token(value, json.optLong("expirationTime", 0L))
+        // The vendor signs expiry against server time; shift to the local clock.
+        val exp = json.optLong("expirationTime", 0L)
+        return Token(value, if (exp > 0) exp - skewMs else 0L)
     }
 
-    private fun request(method: String, path: String, body: JSONObject?, token: String?): JSONObject {
+    private fun request(
+        method: String,
+        path: String,
+        body: JSONObject?,
+        token: String?,
+        rawBody: Boolean = false,
+    ): JSONObject {
         val conn = URL(path).openConnection() as HttpURLConnection
         try {
             conn.requestMethod = method
@@ -138,13 +349,37 @@ object UrbanApi {
                 conn.doOutput = true
                 conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             }
+            observeClock(conn.getHeaderField("Date"))
             val status = conn.responseCode
             val text = (if (status in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader()?.use(BufferedReader::readText) ?: ""
-            if (status !in 200..299) throw UrbanApiException("Urban API $status: ${text.take(200)}")
-            return if (text.isBlank()) JSONObject() else JSONObject(text)
+            if (status !in 200..299) {
+                throw UrbanApiException(
+                    if (status == 503) "UrbanVPN 503: WireGuard Unavailable"
+                    else "Urban API $status: ${text.take(200)}"
+                )
+            }
+            if (text.isBlank()) {
+                return JSONObject()
+            }
+            val parsed = JSONObject(text)
+            return if (rawBody) JSONObject().put("raw", parsed) else parsed
         } finally {
             conn.disconnect()
         }
     }
+
+    private fun observeClock(date: String?) {
+        if (date.isNullOrBlank()) return
+        runCatching {
+            val fmt = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US)
+            fmt.timeZone = TimeZone.getTimeZone("GMT")
+            val server = fmt.parse(date)?.time ?: return
+            val delta = server - System.currentTimeMillis()
+            synchronized(lock) { if (kotlin.math.abs(delta) < 86_400_000L) skewMs = delta }
+        }
+    }
+
+    private fun ByteArray.toB64(): String =
+        android.util.Base64.encodeToString(this, android.util.Base64.NO_WRAP)
 }

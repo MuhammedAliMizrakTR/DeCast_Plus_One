@@ -38,20 +38,33 @@ sudo wg-quick up ~/.decastone/decastone.conf
 decastone dashboard                 # Mualiy Labs web konsolu
 ```
 
-## 📱 Android Uygulaması — v1.0.0 (`com.plus.mualiy.larp.one`)
+## 📱 Android Uygulaması — v2.1.0 (`com.plus.mualiy.larp.one`)
 
-`android/` dizininde tam donanımlı Android istemcisi: **Liquid Glass** (Jetpack
-Compose) tasarımlı arayüz, **tam VPN servisi** (VpnService + kullanıcı uzayı
-WireGuard motoru), **doğrulamalı ülke seçimi** — minSdk 24 / targetSdk 37.
+Tam donanımlı Android istemcisi: **Material 3 Expressive** arayüz, **tam VPN
+servisi** (VpnService + kullanıcı uzayı WireGuard motoru) ve **iki katmanlı,
+kanıtlı ülke seçimi** — minSdk 24 / targetSdk 37.
 
 ```bash
 cd android && ./gradlew :app:assembleDebug && ./gradlew :app:testDebugUnitTest
 ```
 
-- 🧊 Liquid Glass UI: gerçek arka plan blur, cam paneller, süzülen küreler, nabız halkası
+**2.1 — “WireGuard önce, DPI’da HTTPS”**
+
+```
+1) UrbanVPN LinkX (ücretsiz anonim kayıt → WireGuard) ─▶ WARP (iç içe) ─▶ internet
+2) UrbanVPN HTTPS CONNECT (gerekirse TLS 443)         ─▶ WARP MASQUE  ─▶ internet
+3) doğrudan WARP WireGuard                              (yedek)
+4) doğrudan WARP MASQUE (TCP 443)                       (son çare)
+```
+
+- 🧬 **LinkX**: UrbanVPN peer exchange tersine mühendisliği (`/api/wg/peers/register`),
+  gerçek Noise_IKpsk2 el sıkışması, WARP datagramlarının tünel içinde taşınması
+- 🛡️ **DPI yedeği**: Urban proxy + Cloudflare MASQUE (CONNECT-IP, HTTP/2, TLS 443)
+- 🎯 Her rotada `cdn-cgi/trace` kanıtı (`loc=`, `warp=on`); başarısız gözlem öğrenilir
+- 🎨 M3 Expressive arayüz: tek kahraman orb, canlı hız grafiği, ülke arama/favoriler,
+  teşhis kaydı, tema seçimi, otomatik yeniden bağlanma
 - 🔐 Noise_IKpsk2 motoru — Python referansıyla **bayt-bayt altın vektörlerle** çapraz doğrulandı
-- 🎯 rank → verify (`cdn-cgi/trace`) → learn ülke seçim döngüsü (aynı çekirdek algoritma)
-- 📦 1.0 release runbook + fastlane metadata: [android/README.md](android/README.md)
+- 📦 2.1 release runbook, sabit imza anahtarı + fastlane metadata: [android/README.md](android/README.md)
 
 ## 🇬🇧 English — What Is This?
 
@@ -72,6 +85,8 @@ Architecture: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
 | | |
 |---|---|
+| 🧬 **UrbanVPN LinkX** | Ücretsiz anonim kayıt + WireGuard peer exchange; WARP aynı çıkış IP’sinden çıkar |
+| 🛡️ **DPI fallback** | UrbanVPN HTTPS CONNECT (443/TLS) → WARP MASQUE (TCP 443) |
 | 🔑 **Kayıt / Registration** | WARP cihaz kaydı (free + WARP+ lisans), `wgcf`-uyumlu kimlik |
 | 📡 **Uç tarama / Scanning** | 148B WireGuard handshake probu ile asenkron UDP taraması (RTT, canlılık) |
 | 🌐 **Anycast envanteri** | 6×v4 + 2×v6 prefix, 54 UDP port, deneysel Lumen blokları |
@@ -180,4 +195,4 @@ araştırma için yayınlanmıştır.
 
 ---
 
-**Mualiy Labs V3** · internet özgürlüğü için · Apache-2.0
+**Mualiy Labs V3** · internet özgürlüğü için · Apache-2.0 · Android v2.1.0

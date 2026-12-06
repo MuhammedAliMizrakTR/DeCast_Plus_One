@@ -2,6 +2,8 @@ package com.plus.mualiy.larp.one.core.wireguard
 
 import android.net.VpnService
 import com.plus.mualiy.larp.one.core.crypto.Crypto
+import com.plus.mualiy.larp.one.core.net.DirectUdpTransport
+import com.plus.mualiy.larp.one.core.net.PacketTransport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -10,31 +12,33 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.net.DatagramPacket
-import java.net.DatagramSocket
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Userspace WireGuard tunnel engine (initiator role) for the WARP data plane.
+ * Userspace WireGuard tunnel engine (initiator role).
+ *
+ * The datagram plane is pluggable via [PacketTransport]:
+ *  - direct protected UDP to a WARP anycast endpoint (default), or
+ *  - WARP WireGuard nested inside the UrbanVPN LinkX tunnel, so Cloudflare sees
+ *    the UrbanVPN exit IP (the 2.1 two-hop chain).
  *
  * Threads/loops:
- *  - UDP reader loop  : dispatch handshake responses / transport data
- *  - TUN reader loop  : IP packets from the OS → transport data → UDP
- *  - timers coroutine : handshake retransmit (5s), keepalive (25s), rekey
- *
- * The UDP socket is protected (bypasses the VpnService tunnel) — the classic
- * WireGuard routing dance.
+ *  - transport pump : WireGuard datagrams in, decapsulated IP packets to TUN
+ *  - TUN reader     : IP packets from the OS → transport data → datagram plane
+ *  - timers         : handshake retransmit (5s), keepalive (25s), rekey
  */
 class Engine(
     private val config: Config,
     private val service: VpnService?,
     private val scope: CoroutineScope,
+    /** Optional pre-built datagram plane (chain mode). */
+    private val providedTransport: PacketTransport? = null,
 ) {
     data class Config(
         val localKeys: Crypto.KeyPair,
-        val remoteStatic: ByteArray,          // WARP server public key
+        val remoteStatic: ByteArray,          // peer public key (WARP or UrbanVPN)
         val endpoint: InetSocketAddress,
         val keepaliveSeconds: Int = 25,
         val mtu: Int = 1280,
@@ -69,14 +73,14 @@ class Engine(
         private set
     val stats = Stats()
 
-    private var socket: DatagramSocket? = null
+    private var transport: PacketTransport? = null
     private var tunIn: FileInputStream? = null
     private var tunOut: FileOutputStream? = null
 
     private var pending: Handshake.PendingInitiation? = null
     private var session: Handshake.TransportSession? = null
     private var sessionBornAt = 0L
-    private var lastTxAt = 0L
+    @Volatile private var lastTxAt = 0L
     private var lastInitiationAt = 0L
     private var handshakeAttempts = 0
     private var localIndex = 0   // our handshake sender index
@@ -92,13 +96,12 @@ class Engine(
         tunIn = FileInputStream(tunFd)
         tunOut = FileOutputStream(tunFd)
 
-        val s = DatagramSocket()
-        service?.protect(s)
-        s.connect(config.endpoint)
-        s.soTimeout = 0
-        socket = s
+        val t = providedTransport ?: DirectUdpTransport(config.endpoint, service)
+        t.onPacket = { data -> handleUdp(data) }
+        t.open()
+        transport = t
 
-        udpJob = scope.launch(Dispatchers.IO) { udpLoop() }
+        udpJob = scope.launch(Dispatchers.IO) { t.pump() }
         tunJob = scope.launch(Dispatchers.IO) { tunLoop() }
         timerJob = scope.launch(Dispatchers.IO) { timerLoop() }
 
@@ -109,16 +112,19 @@ class Engine(
         if (!running.compareAndSet(true, false)) return
         state = State.Stopped
         udpJob?.cancel(); tunJob?.cancel(); timerJob?.cancel()
-        runCatching { socket?.close() }
+        runCatching { transport?.close() }
         runCatching { tunIn?.close() }
         runCatching { tunOut?.close() }
-        socket = null
+        transport = null
+        session = null
+        pending = null
     }
+
+    fun isAlive(): Boolean = running.get() && state !is State.Stopped && state !is State.Error
 
     /**
      * Suspend until the handshake completes (State.Connected) or the attempt
-     * definitively fails/times out. Dynamic success mode uses this instead of
-     * fire-and-forget probing.
+     * definitively fails/times out.
      */
     suspend fun waitConnected(timeoutMs: Long = 10_000): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
@@ -126,7 +132,7 @@ class Engine(
             when (state) {
                 is State.Connected -> return true
                 is State.Error, is State.Stopped -> return false
-                else -> kotlinx.coroutines.delay(150)
+                else -> delay(150)
             }
         }
         return false
@@ -135,45 +141,28 @@ class Engine(
     // -- handshake ----------------------------------------------------------
 
     private fun initiateHandshake() {
-        val (init, pendingState) = Handshake.createInitiationWithState(
-            localStatic = config.localKeys,
-            remoteStatic = config.remoteStatic,
-            psk = config.psk,
-        )
-        pending = pendingState
-        localIndex = init.senderIndex
-        lastInitiationAt = System.currentTimeMillis()
-        send(init.packet)
-    }
-
-    private fun send(packet: ByteArray) {
-        try {
-            socket?.send(DatagramPacket(packet, packet.size))
-        } catch (_: Exception) {
-            // socket closed during shutdown
-        }
-    }
-
-    private fun udpLoop() {
-        val buf = ByteArray(2048)
-        while (running.get() && scope.isActive) {
-            try {
-                val pkt = DatagramPacket(buf, buf.size)
-                socket?.receive(pkt) ?: break
-                handleUdp(buf.copyOf(pkt.length))
-            } catch (_: Exception) {
-                if (!running.get()) break
-            }
+        val t = transport ?: return
+        if (!t.isOpen) return
+        runCatching {
+            val (init, pendingState) = Handshake.createInitiationWithState(
+                localStatic = config.localKeys,
+                remoteStatic = config.remoteStatic,
+                psk = config.psk,
+            )
+            pending = pendingState
+            localIndex = init.senderIndex
+            lastInitiationAt = System.currentTimeMillis()
+            t.send(init.packet)
         }
     }
 
     private fun handleUdp(data: ByteArray) {
         if (data.isEmpty()) return
-        when (data[0].toInt()) {
+        when (data[0].toInt() and 0xFF) {
             Handshake.MSG_RESPONSE -> handleResponse(data)
             Handshake.MSG_TRANSPORT -> handleTransport(data)
             Handshake.MSG_COOKIE -> {
-                // Cookie reply = endpoint rate-limiting; back off briefly and retry.
+                // Cookie reply = endpoint rate-limiting; back off and retry.
                 scope.launch(Dispatchers.IO) {
                     delay(2_000)
                     if (running.get() && session == null) initiateHandshake()
@@ -196,6 +185,7 @@ class Engine(
         session = consumed.session
         sessionBornAt = System.currentTimeMillis()
         lastTxAt = 0L
+        handshakeAttempts = 0
         stats.handshakes.incrementAndGet()
         state = State.Connected
         pending = null
@@ -207,7 +197,8 @@ class Engine(
         if (Handshake.u32(data, 4) != localIndex) return
         var counter = 0L
         for (i in 0 until 8) counter = counter or ((data[8 + i].toLong() and 0xFF) shl (8 * i))
-        val plaintext = sess.open(counter, data.copyOfRange(Handshake.TRANSPORT_HEADER, data.size)) ?: return
+        val plaintext = sess.open(counter, data.copyOfRange(Handshake.TRANSPORT_HEADER, data.size))
+            ?: return
         stats.rxBytes.addAndGet(data.size.toLong())
         if (plaintext.isEmpty()) return // keepalive
         try {
@@ -232,11 +223,12 @@ class Engine(
                 Handshake.putU32(out, 4, remoteIndex)
                 for (i in 0 until 8) out[8 + i] = ((counter ushr (8 * i)) and 0xFF).toByte()
                 System.arraycopy(ct, 0, out, Handshake.TRANSPORT_HEADER, ct.size)
-                send(out)
+                transport?.send(out)
                 stats.txBytes.addAndGet(len.toLong())
                 lastTxAt = System.currentTimeMillis()
             } catch (_: Exception) {
                 if (!running.get()) break
+                runCatching { Thread.sleep(50) }
             }
         }
     }
@@ -250,7 +242,6 @@ class Engine(
             val sess = session
 
             if (sess == null) {
-                // retransmit initiation every REKEY_TIMEOUT_MS
                 if (now - lastInitiationAt >= REKEY_TIMEOUT_MS) {
                     if (handshakeAttempts < MAX_HANDSHAKE_ATTEMPTS) {
                         handshakeAttempts++
@@ -258,12 +249,12 @@ class Engine(
                     } else {
                         state = State.Error("handshake timeout")
                         stop()
+                        return
                     }
                 }
                 continue
             }
 
-            // rekey / reject
             val age = now - sessionBornAt
             if (age > REJECT_AFTER_MS || sess.sendCounter > REKEY_AFTER_MESSAGES) {
                 state = State.Handshaking
@@ -276,7 +267,6 @@ class Engine(
                 initiateHandshake() // negotiate a fresh session while the old one still works
             }
 
-            // persistent keepalive
             if (config.keepaliveSeconds > 0 && now - lastTxAt >= config.keepaliveSeconds * 1000L) {
                 val (counter, ct) = sess.seal(ByteArray(0))
                 val out = ByteArray(Handshake.TRANSPORT_HEADER + ct.size)
@@ -284,7 +274,7 @@ class Engine(
                 Handshake.putU32(out, 4, remoteIndex)
                 for (i in 0 until 8) out[8 + i] = ((counter ushr (8 * i)) and 0xFF).toByte()
                 System.arraycopy(ct, 0, out, Handshake.TRANSPORT_HEADER, ct.size)
-                send(out)
+                transport?.send(out)
                 lastTxAt = now
             }
         }

@@ -195,10 +195,75 @@ class AccountStore(context: Context) {
         get() = prefs.getBoolean("include_experimental", false)
         set(v) { prefs.edit().putBoolean("include_experimental", v).apply() }
 
-    /** auto = WireGuard first with MASQUE TCP 443 fallback; or force one. */
+    /**
+     * Connection recipe:
+     *  - `auto`      UrbanVPN WireGuard → WARP, then UrbanVPN HTTPS → WARP MASQUE,
+     *                then direct WARP WireGuard, then direct WARP MASQUE (default)
+     *  - `urban`     only the two UrbanVPN hops (no direct WARP)
+     *  - `wireguard` direct WARP WireGuard only
+     *  - `masque`    direct WARP MASQUE (TCP 443) only
+     *  - `proxy`     UrbanVPN HTTPS proxy → WARP MASQUE only
+     */
     var transportMode: String
         get() = prefs.getString("transport_mode", "auto") ?: "auto"
         set(v) { prefs.edit().putString("transport_mode", v).apply() }
+
+    /** Keep reconnecting after a drop / failed round. */
+    var autoReconnect: Boolean
+        get() = prefs.getBoolean("auto_reconnect", true)
+        set(v) { prefs.edit().putBoolean("auto_reconnect", v).apply() }
+
+    /** Wrap the UrbanVPN CONNECT attempt in TLS (for networks that only pass TLS). */
+    var tlsProxy: Boolean
+        get() = prefs.getBoolean("tls_proxy", false)
+        set(v) { prefs.edit().putBoolean("tls_proxy", v).apply() }
+
+    /** Appearance: system | dark | light. */
+    var themeMode: String
+        get() = prefs.getString("theme_mode", "system") ?: "system"
+        set(v) { prefs.edit().putString("theme_mode", v).apply() }
+
+    // -- country quality-of-life -------------------------------------------
+
+    var favorites: List<String>
+        get() = prefs.getString("favorites", "")
+            ?.split(',')?.filter { it.length == 2 } ?: emptyList()
+        set(v) {
+            prefs.edit().putString("favorites", v.distinct().joinToString(",")).apply()
+        }
+
+    fun isFavorite(iso2: String) = favorites.any { it.equals(iso2, true) }
+
+    fun toggleFavorite(iso2: String): Boolean {
+        val code = iso2.uppercase()
+        val current = favorites.toMutableList()
+        val added = if (current.any { it.equals(code, true) }) {
+            current.removeAll { it.equals(code, true) }
+            false
+        } else {
+            current.add(0, code)
+            true
+        }
+        favorites = current
+        return added
+    }
+
+    var recents: List<String>
+        get() = prefs.getString("recents", "")
+            ?.split(',')?.filter { it.length == 2 } ?: emptyList()
+        set(v) {
+            prefs.edit().putString("recents", v.distinct().take(6).joinToString(",")).apply()
+        }
+
+    fun addRecent(iso2: String) {
+        val code = iso2.uppercase()
+        recents = listOf(code) + recents.filterNot { it.equals(code, true) }
+    }
+
+    /** Drops only the WARP identity so the next connect registers a new key. */
+    fun clearAccount() {
+        accountFile.delete()
+    }
 
     private fun b64(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_WRAP)
     private fun unb64(s: String) = Base64.decode(s, Base64.DEFAULT)

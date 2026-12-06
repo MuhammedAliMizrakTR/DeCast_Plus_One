@@ -1,0 +1,22 @@
+DeCast One 2.1.0 — "two hops, one tap"
+
+NEW
+• UrbanVPN LinkX: free anonymous registration + real WireGuard handshake,
+  then WARP WireGuard is nested inside it so Cloudflare sees the new IP.
+• DPI fallback: UrbanVPN HTTPS CONNECT (443/TLS when needed) carrying
+  Cloudflare MASQUE CONNECT-IP over TCP 443.
+• Direct WARP WireGuard and direct MASQUE remain as last resorts.
+• Every connection is still proven with /cdn-cgi/trace (loc + warp=on).
+
+FIXED
+• Disconnect crash on Android 8/12 (foreground-service rules).
+• Trace probe now travels inside the tunnel (no pool leak / false IP).
+• HTTP/2 flow control for MASQUE (tunnel no longer resets on >64 KiB).
+• Double-TUN leaks, half-closed sockets and reconnect races.
+• Stable release signing key; "new key" action rotates the WARP identity.
+
+UI
+• Material 3 Expressive redesign: single hero orb, live speed graph,
+  route chain, country search, favourites, recents, diagnostics log,
+  theme picker, auto-reconnect.
+• New adaptive + monochrome app icon.
