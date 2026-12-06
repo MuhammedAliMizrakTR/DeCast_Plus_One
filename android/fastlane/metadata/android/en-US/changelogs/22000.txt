@@ -1,0 +1,9 @@
+2.2 — direct, quiet, glassy.
+
+• WARP always connects to engage.cloudflareclient.com (anycast). Endpoint scanning and "best IP" probing are gone: UrbanVPN connects, then WARP follows — Cloudflare picks the nearest edge.
+• New LiquidGlass theme, now the default: animated aurora canvas, frosted glass cards, hairline specular borders. Material 3 and MiuiX themes included.
+• Three screens only: Connection, Countries, Settings. Network/diagnostics page removed.
+• Live traffic redesigned: full-width speed lanes and a wrapping route chain that survives small screens and large font sizes.
+• Theme mode is now icon-only: phone (system), sun (light), moon (dark).
+• Strategy, KeepAlive and DNS are dropdowns; KeepAlive/DNS accept a custom value, strategy is fixed options only.
+• New launcher icon: gateway ring, glass core and bolt — all densities plus adaptive/monochrome layers.

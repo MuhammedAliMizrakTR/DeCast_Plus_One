@@ -3,16 +3,17 @@ DeCast One is a two-hop, country-selectable VPN for Android. Pick a country once
 HOW THE CHAIN WORKS
 1. UrbanVPN LinkX (WireGuard): the app registers a free anonymous UrbanVPN peer and performs a real Noise_IKpsk2 handshake. Your WARP WireGuard datagrams are then nested inside that tunnel, so Cloudflare terminates WARP from an UrbanVPN IP in the country you chose.
 2. DPI fallback: if UDP is filtered or UrbanVPN's WireGuard backend is unavailable, the same exit is carried over an UrbanVPN HTTP CONNECT tunnel — wrapped in TLS on 443 when needed — and Cloudflare MASQUE (CONNECT-IP over HTTP/2 on TCP 443) rides inside it. On the wire the chain looks like ordinary HTTPS.
-3. Direct WARP: if both UrbanVPN hops fail, the app falls back to a direct WARP WireGuard tunnel with ranked anycast endpoints, then direct MASQUE.
+3. Direct WARP: if both UrbanVPN hops fail, the app dials the single public anycast name engage.cloudflareclient.com — WireGuard on UDP 2408, then MASQUE on TCP 443. No endpoint scanning, no prefix lists.
 4. Verification: every successful route is checked against /cdn-cgi/trace for loc=<your country> and warp=on. No proof, no "connected".
 
-QUALITY OF LIFE
-• Material 3 Expressive interface with one hero control
-• Live upload/download speed graph and session timer
-• Country search, favourites and recent exits
+LOOK AND FEEL (2.2)
+• LiquidGlass — the default look: animated aurora canvas, frosted cards, specular hairline borders
+• Material 3 Expressive and MiuiX themes, switchable from Settings
+• Three screens only: Connection, Countries, Settings
+• Hero connection orb with live speed lanes and a wrapping route chain (Cihaz › UrbanVPN › WARP › İnternet)
+• Theme mode as icons: phone (system), sun (light), moon (dark)
+• Strategy, KeepAlive and DNS as dropdowns; KeepAlive and DNS accept custom values
 • Automatic reconnect with backoff
-• Diagnose screen with a connection log, attachable to a bug report
-• Light / dark / system themes, IPv6 and experimental endpoint opt-ins
 • WARP identity rotation and WARP+ licence support
 
 PRIVACY NOTE

@@ -1,1 +1,1 @@
-Two-hop country VPN: free UrbanVPN WireGuard into Cloudflare WARP, HTTPS fallback for DPI. Verified exits, Material 3 Expressive.
+LiquidGlass VPN: free UrbanVPN WireGuard → WARP over the nearest Cloudflare edge

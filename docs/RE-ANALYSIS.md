@@ -343,3 +343,21 @@ ve `https://1.1.1.1/cdn-cgi/trace` adreslerini **tünel içinden** okur
 (keep-alive kapalı). `loc` hedefle eşleşmiyorsa bağlantı başarısız sayılır,
 gözlem `endpoint_cache.json` eşdeğerine yazılır ve sonraki turda sıralama
 değişir. Kanıtsız "bağlandı" durumu yoktur.
+
+
+---
+
+## 9. 2.2 notu — tek anycast hedef
+
+Android tarafında uç nokta keşfi tamamen kaldırıldı. WARP için tek hedef
+`engage.cloudflareclient.com`:
+
+- WireGuard: UDP **2408** (Edge `162.159.192.1` gibi davranır; ad çözümü
+  Cloudflare DNS'i ile en yakın PoP'u döndürür).
+- MASQUE: TCP **443**, TLS + HTTP/2, `:protocol connect-ip`.
+
+UrbanVPN tüneli kurulduktan sonra istek bu ad üzerinden gider; çıkış IP'si
+UrbanVPN'in seçilen ülkedeki adresi olduğundan Cloudflare, oturumu o ülkeye en
+yakın kenarda sonlandırır. Önek taraması/`rank` önbelleği yalnızca Python
+referans CLI'ında (`decastone scan`) kalır; Android uygulaması ağ üzerinde
+tarama yapmaz.

@@ -223,6 +223,11 @@ class AccountStore(context: Context) {
         get() = prefs.getString("theme_mode", "system") ?: "system"
         set(v) { prefs.edit().putString("theme_mode", v).apply() }
 
+    /** Look: liquid (LiquidGlass, default) | material | miui. */
+    var themeStyle: String
+        get() = prefs.getString("theme_style", "liquid") ?: "liquid"
+        set(v) { prefs.edit().putString("theme_style", v).apply() }
+
     // -- country quality-of-life -------------------------------------------
 
     var favorites: List<String>

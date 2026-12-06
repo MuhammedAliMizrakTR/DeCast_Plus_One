@@ -3,10 +3,6 @@ package com.plus.mualiy.larp.one.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.plus.mualiy.larp.one.core.crypto.Crypto
-import com.plus.mualiy.larp.one.core.net.EndpointScanner
-import com.plus.mualiy.larp.one.core.net.Endpoints
-import com.plus.mualiy.larp.one.core.net.Selector
 import com.plus.mualiy.larp.one.core.store.AccountStore
 import com.plus.mualiy.larp.one.core.warp.WarpApi
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +15,9 @@ import kotlinx.coroutines.withContext
  * UI state + settings mutations. Persistence stays in [AccountStore]; this
  * class mirrors the relevant subset into a single immutable snapshot so Compose
  * only recomposes when something actually changed.
+ *
+ * 2.2: endpoint scanning is gone. WARP is always reached through the anycast
+ * name `engage.cloudflareclient.com`, so there is no scan state to model.
  */
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -27,12 +26,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val warpPlus: Boolean = false,
         val accountType: String = "free",
         val deviceId: String = "",
-        val scanning: Boolean = false,
-        val scanResults: List<EndpointScanner.Result> = emptyList(),
-        val aliveCount: Int = 0,
-        val learnedCountries: List<Pair<String, Int>> = emptyList(),
         val message: String? = null,
         val themeMode: String = "system",
+        val themeStyle: String = "liquid",
         val favorites: List<String> = emptyList(),
         val recents: List<String> = emptyList(),
         val autoReconnect: Boolean = true,
@@ -40,8 +36,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val transportMode: String = "auto",
         val dns: String = "1.1.1.1",
         val keepalive: Int = 25,
-        val includeV6: Boolean = false,
-        val includeExperimental: Boolean = false,
         val lastCountry: String? = null,
     )
 
@@ -57,14 +51,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun refresh() {
         viewModelScope.launch {
             val acc = withContext(Dispatchers.IO) { store.loadAccount() }
-            val countries = withContext(Dispatchers.IO) { Selector.availableCountries(store) }
             _ui.value = _ui.value.copy(
                 accountReady = acc != null,
                 warpPlus = acc?.warpPlus ?: false,
                 accountType = acc?.accountType ?: "free",
                 deviceId = acc?.deviceId?.take(8) ?: "",
-                learnedCountries = countries,
                 themeMode = store.themeMode,
+                themeStyle = store.themeStyle,
                 favorites = store.favorites,
                 recents = store.recents,
                 autoReconnect = store.autoReconnect,
@@ -72,8 +65,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 transportMode = store.transportMode,
                 dns = store.dns,
                 keepalive = store.keepalive,
-                includeV6 = store.includeV6,
-                includeExperimental = store.includeExperimental,
                 lastCountry = store.targetCountry,
             )
         }
@@ -146,48 +137,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // -- scan ---------------------------------------------------------------
-
-    fun scan() {
-        viewModelScope.launch {
-            _ui.value = _ui.value.copy(scanning = true, message = "WARP uçları taranıyor…")
-            try {
-                val keys = withContext(Dispatchers.IO) {
-                    store.loadAccount()?.let { Crypto.keyPairFromPrivate(it.privateKey) }
-                        ?: Crypto.generateKeyPair()
-                }
-                val candidates = Endpoints.smartCandidates(
-                    perPrefix = 8,
-                    ports = Endpoints.DEFAULT_PORTS,
-                    includeV6 = store.includeV6,
-                    includeExperimental = store.includeExperimental,
-                )
-                val results = withContext(Dispatchers.IO) {
-                    EndpointScanner.scan(candidates, keys, timeoutMs = 1_300, concurrency = 48)
-                }
-                withContext(Dispatchers.IO) {
-                    store.mergeScanResults(
-                        results.map {
-                            AccountStore.EndpointScannerResult(it.candidate.label, it.alive, it.rttMs, it.replyKind)
-                        }
-                    )
-                }
-                val alive = results.count { it.alive }
-                _ui.value = _ui.value.copy(
-                    scanning = false,
-                    scanResults = results.sortedBy { it.rttMs ?: 1e9 },
-                    aliveCount = alive,
-                    message = "$alive / ${results.size} uç yanıt verdi",
-                )
-            } catch (e: Exception) {
-                _ui.value = _ui.value.copy(
-                    scanning = false,
-                    message = "Tarama hatası: ${e.message?.take(120)}",
-                )
-            }
-        }
-    }
-
     // -- settings -----------------------------------------------------------
 
     fun setTransportMode(mode: String) {
@@ -197,6 +146,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setThemeMode(mode: String) {
         store.themeMode = mode
+        refresh()
+    }
+
+    fun setThemeStyle(style: String) {
+        store.themeStyle = style
         refresh()
     }
 
@@ -211,22 +165,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setKeepalive(seconds: Int) {
-        store.keepalive = seconds
+        store.keepalive = seconds.coerceIn(0, 3600)
         refresh()
     }
 
     fun setDns(dns: String) {
-        store.dns = dns
-        refresh()
-    }
-
-    fun setV6(enabled: Boolean) {
-        store.includeV6 = enabled
-        refresh()
-    }
-
-    fun setExperimental(enabled: Boolean) {
-        store.includeExperimental = enabled
+        store.dns = dns.trim().ifBlank { "1.1.1.1" }
         refresh()
     }
 
