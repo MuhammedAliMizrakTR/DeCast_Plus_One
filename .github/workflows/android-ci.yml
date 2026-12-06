@@ -63,6 +63,29 @@ jobs:
           APKSIGNER=$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner | sort -V | tail -n 1)
           "$APKSIGNER" verify --print-certs DeCastOne-1.0.0-release.apk
 
+      - name: Create GitHub Release android-v1.0.0 (main only)
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        working-directory: android
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          NOTES="DeCast One Android v1.0.0 — paket: com.plus.mualiy.larp.one
+          - Liquid Glass tasarım, ülke seçimi (colo-yönlü endpoint seçimi)
+          - Tam VpnService + kullanıcı uzayı WireGuard motoru (Noise_IKpsk2, RFC 7539 AEAD)
+          - WARP registration API, endpoint tarama, dogrulama loopu (cdn-cgi/trace)
+          - minSdk 24 / targetSdk 37 / compileSdk 37.1, versionName 1.0.0 (10000)
+          - CI imzalı release APK (ephemeral anahtar) — dogrulama icin apksigner verify gecti"
+          if gh release view android-v1.0.0 >/dev/null 2>&1; then
+            gh release upload android-v1.0.0 DeCastOne-1.0.0-release.apk --clobber
+          else
+            gh release create android-v1.0.0 \
+              --target "$GITHUB_SHA" \
+              --title "DeCast One Android v1.0.0" \
+              --notes "$NOTES" \
+              DeCastOne-1.0.0-release.apk
+          fi
+
       - name: Collect debug logs
         if: always()
         working-directory: android
