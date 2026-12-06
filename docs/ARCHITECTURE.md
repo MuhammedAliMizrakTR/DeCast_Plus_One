@@ -1,13 +1,13 @@
 # DeCast One — Mimari
 
-> Mualiy Labs V3 · Ülke seçimli Cloudflare WARP/One VPN · Android 2.1
+> Mualiy Labs V3 · Ülke seçimli Cloudflare WARP/One VPN · Android 2.2
 
-## Android 2.1 — dört adımlı çıkış merdiveni
+## Android 2.2 — dört adımlı çıkış merdiveni
 
 ```
               ┌─ (1) UrbanVPN LinkX ── WireGuard/UDP ──► WARP (iç içe UDP) ─┐
 seçilen ülke ─┼─ (2) UrbanVPN HTTPS  ── CONNECT/TLS443 ──► WARP MASQUE ────┤──► internet
-              ├─ (3) doğrudan WARP WireGuard (sıralı uçlar) ────────────────┤
+              ├─ (3) doğrudan WARP WireGuard (engage anycast) ─────────────────┤
               └─ (4) doğrudan WARP MASQUE (TCP 443) ────────────────────────┘
                          her başarı /cdn-cgi/trace: loc + warp=on ile kanıtlanır
 ```
@@ -19,10 +19,17 @@ seçilen ülke ─┼─ (2) UrbanVPN HTTPS  ── CONNECT/TLS443 ──► WAR
 - **(2)** DPI/linkX arızasında `UrbanHop` HTTP CONNECT (gerekiyorsa proxy'ye TLS)
   açar; `MasqueClient` TLS 443 üzerinden CONNECT-IP konuşur. H2 katmanı
   SETTINGS/WINDOW_UPDATE akış kontrolünü uygular.
-- **(3–4)** Zincir kurulamazsa doğrudan WARP; `Selector` rank → verify → learn.
+- **(3–4)** Zincir kurulamazsa doğrudan WARP. Hedef **tek** anycast adıdır:
+  `WarpTarget` → `engage.cloudflareclient.com` (UDP 2408, TCP 443). 2.2'de
+  önek taraması, `Selector` sıralaması ve uç öğrenme kaldırıldı; DNS TUN
+  kurulmadan çözülür, en fazla iki adres denenir.
 - `LarpVpnService` her turda TUN/tunnel'ları sıfırlar, tek `connectJob` tutar,
   canlı metrik/log yayınlar ve `stopService` ile çökmeden kapanır.
 - `VpnController` UI sözleşmesidir: durum, taşıma, hop'lar, bayt/hız, log.
+- UI tek bir bileşen sözlüğü kullanır (`ui/expressive`); tema katmanı
+  LiquidGlass (varsayılan, cam paneller + aurora), Material 3 ve MiuiX
+  paletlerini `LocalPalette`/`LocalGlass` üzerinden değiştirir.
+- Üç sekme: Bağlantı, Ülkeler, Ayarlar. Ağ/teşhis ekranı 2.2'de kaldırıldı.
 
 ## Modül Haritası
 

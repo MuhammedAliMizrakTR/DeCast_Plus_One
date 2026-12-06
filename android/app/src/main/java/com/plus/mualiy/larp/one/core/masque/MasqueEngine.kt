@@ -74,7 +74,8 @@ class MasqueEngine(
         }
 
         // L4 keepalive: empty DATAGRAM capsule keeps NAT/middleboxes warm.
-        keepaliveJob = scope.launch(Dispatchers.IO) {
+        // 0 = disabled (otherwise this would spin on delay(0)).
+        if (keepaliveSeconds > 0) keepaliveJob = scope.launch(Dispatchers.IO) {
             while (running.get() && scope.isActive) {
                 delay(keepaliveSeconds * 1000L)
                 try {

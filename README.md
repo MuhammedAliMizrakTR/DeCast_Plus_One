@@ -38,33 +38,37 @@ sudo wg-quick up ~/.decastone/decastone.conf
 decastone dashboard                 # Mualiy Labs web konsolu
 ```
 
-## 📱 Android Uygulaması — v2.1.0 (`com.plus.mualiy.larp.one`)
+## 📱 Android Uygulaması — v2.2.0 (`com.plus.mualiy.larp.one`)
 
-Tam donanımlı Android istemcisi: **Material 3 Expressive** arayüz, **tam VPN
-servisi** (VpnService + kullanıcı uzayı WireGuard motoru) ve **iki katmanlı,
-kanıtlı ülke seçimi** — minSdk 24 / targetSdk 37.
+Tam donanımlı Android istemcisi: **LiquidGlass** (varsayılan) · Material 3 ·
+MiuiX temaları, **tam VPN servisi** (VpnService + kullanıcı uzayı WireGuard
+motoru) ve **iki katmanlı, kanıtlı ülke seçimi** — minSdk 24 / targetSdk 37.
 
 ```bash
 cd android && ./gradlew :app:assembleDebug && ./gradlew :app:testDebugUnitTest
 ```
 
-**2.1 — “WireGuard önce, DPI’da HTTPS”**
+**2.2 — “UrbanVPN bağlan, WARP’a doğrudan geç”**
 
 ```
 1) UrbanVPN LinkX (ücretsiz anonim kayıt → WireGuard) ─▶ WARP (iç içe) ─▶ internet
 2) UrbanVPN HTTPS CONNECT (gerekirse TLS 443)         ─▶ WARP MASQUE  ─▶ internet
-3) doğrudan WARP WireGuard                              (yedek)
-4) doğrudan WARP MASQUE (TCP 443)                       (son çare)
+3) doğrudan WARP WireGuard   ──► engage.cloudflareclient.com:2408/udp
+4) doğrudan WARP MASQUE      ──► engage.cloudflareclient.com:443/tcp
 ```
 
 - 🧬 **LinkX**: UrbanVPN peer exchange tersine mühendisliği (`/api/wg/peers/register`),
   gerçek Noise_IKpsk2 el sıkışması, WARP datagramlarının tünel içinde taşınması
+- 🎯 **Tek anycast hedef**: uç nokta taraması/önek listeleri yok. UrbanVPN çıkışı
+  hangi ülkedeyse Cloudflare oturumu en yakın kenara yönlendirir (Almanya → DE edge).
 - 🛡️ **DPI yedeği**: Urban proxy + Cloudflare MASQUE (CONNECT-IP, HTTP/2, TLS 443)
-- 🎯 Her rotada `cdn-cgi/trace` kanıtı (`loc=`, `warp=on`); başarısız gözlem öğrenilir
-- 🎨 M3 Expressive arayüz: tek kahraman orb, canlı hız grafiği, ülke arama/favoriler,
-  teşhis kaydı, tema seçimi, otomatik yeniden bağlanma
+- ✅ Her rotada `cdn-cgi/trace` kanıtı (`loc=`, `warp=on`)
+- 🧊 **LiquidGlass**: hareketli aurora zemini, buzlu cam kartlar, ince ışık kenarları;
+  Material 3 ve MiuiX temaları da seçilebilir
+- 🧭 **Üç sayfa**: Bağlantı · Ülkeler · Ayarlar. Canlı hız çizgileri ve sarmalanan
+  rota zinciri küçük ekranlarda da taşmaz; strateji/KeepAlive/DNS dropdown.
 - 🔐 Noise_IKpsk2 motoru — Python referansıyla **bayt-bayt altın vektörlerle** çapraz doğrulandı
-- 📦 2.1 release runbook, sabit imza anahtarı + fastlane metadata: [android/README.md](android/README.md)
+- 📦 2.2 release runbook, sabit imza anahtarı + fastlane metadata: [android/README.md](android/README.md)
 
 ## 🇬🇧 English — What Is This?
 
@@ -195,4 +199,4 @@ araştırma için yayınlanmıştır.
 
 ---
 
-**Mualiy Labs V3** · internet özgürlüğü için · Apache-2.0 · Android v2.1.0
+**Mualiy Labs V3** · internet özgürlüğü için · Apache-2.0 · Android v2.2.0
