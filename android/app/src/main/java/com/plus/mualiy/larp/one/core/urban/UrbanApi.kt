@@ -313,7 +313,10 @@ object UrbanApi {
                     if (s.isNotBlank()) return s
                 }
             }
-            is String -> if (value.isNotBlank()) return value
+            // Leaf strings are only trusted when their key matched above; a plain
+            // string here means the caller's key list did not match, so it must not
+            // be mistaken for e.g. a public key or an endpoint.
+            else -> return ""
         }
         return ""
     }
