@@ -1,12 +1,17 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
+    // AGP 9.0+ has built-in Kotlin: do NOT apply org.jetbrains.kotlin.android
     alias(libs.plugins.kotlin.compose)
 }
 
 android {
     namespace = "com.plus.mualiy.larp.one"
-    compileSdk = 37
+    compileSdk {
+        // Compose 1.13.x (BOM 2026.11.01) requires compileSdk 37.1+
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.plus.mualiy.larp.one"
@@ -14,8 +19,20 @@ android {
         targetSdk = 37
         versionCode = 10000          // 1.0.0 → 1_00_00
         versionName = "1.0.0"
+    }
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    signingConfigs {
+        create("release") {
+            // CI: keystore via environment variables. Local: falls back to debug
+            // signing so `assembleRelease` still works for development builds.
+            val ksPath = System.getenv("KEYSTORE_FILE")
+            if (ksPath != null && rootProject.file(ksPath).exists()) {
+                storeFile = rootProject.file(ksPath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS") ?: "decastone"
+                keyPassword = System.getenv("KEY_PASSWORD") ?: System.getenv("KEYSTORE_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -26,6 +43,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            signingConfig = if (signingConfigs.getByName("release").storeFile != null) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
         debug {
             applicationIdSuffix = ".debug"
@@ -34,43 +56,44 @@ android {
     }
 
     compileOptions {
-        // java.time on API 24/25 via desugaring
-        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
+
     buildFeatures {
         compose = true
         buildConfig = true
     }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
 }
 
-dependencies {
-    coreLibraryDesugaring(libs.desugar.jdk.libs)
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
 
+dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.lifecycle.service)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons)
-    implementation(libs.androidx.navigation.compose)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.bouncycastle)
 
     testImplementation(libs.junit)
-    testImplementation(libs.androidx.junit)
-    testImplementation("org.json:json:20250517") // real org.json for JVM unit tests
+    testImplementation(libs.org.json) // real org.json for JVM unit tests
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
