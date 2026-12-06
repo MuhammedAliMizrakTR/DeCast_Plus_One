@@ -42,12 +42,10 @@ object Capsule {
         fun read(): Long {
             if (pos >= buf.size) throw IOException("varint past end")
             val first = buf[pos].toLong() and 0xFF
-            val prefixBits = when (first shr 6) {
-                0L -> 6; 1L -> 14; 2L -> 30; else -> 62
-            }
-            val len = when (prefixBits) { 6 -> 1; 14 -> 2; 30 -> 4; else -> 8 }
+            // 2-bit length prefix: 00=1B, 01=2B, 10=4B, 11=8B — 6 value bits in first byte.
+            val len = when (first shr 6) { 0L -> 1; 1L -> 2; 2L -> 4; else -> 8 }
             if (pos + len > buf.size) throw IOException("varint truncated")
-            var v = first and ((1L shl prefixBits) - 1)
+            var v = first and 0x3F
             for (i in 1 until len) {
                 v = (v shl 8) or (buf[pos + i].toLong() and 0xFF)
             }
