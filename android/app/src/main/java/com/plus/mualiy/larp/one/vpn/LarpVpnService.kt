@@ -17,9 +17,7 @@ import com.plus.mualiy.larp.one.core.crypto.Crypto
 import com.plus.mualiy.larp.one.core.masque.MasqueClient
 import com.plus.mualiy.larp.one.core.masque.MasqueEngine
 import com.plus.mualiy.larp.one.core.net.ColoDb
-import com.plus.mualiy.larp.one.core.net.EndpointScanner
-import com.plus.mualiy.larp.one.core.net.Endpoints
-import com.plus.mualiy.larp.one.core.net.Selector
+import com.plus.mualiy.larp.one.core.net.WarpTarget
 import com.plus.mualiy.larp.one.core.store.AccountStore
 import com.plus.mualiy.larp.one.core.urban.UrbanApi
 import com.plus.mualiy.larp.one.core.urban.UrbanHop
@@ -46,14 +44,20 @@ import java.util.concurrent.atomic.AtomicBoolean
  * ```
  * 1. UrbanVPN LinkX (WireGuard)  ──► WARP WireGuard nested in it
  * 2. UrbanVPN HTTPS CONNECT      ──► WARP MASQUE (CONNECT-IP over TLS 443)
- * 3. direct WARP WireGuard       ──► ranked anycast endpoints
- * 4. direct WARP MASQUE          ──► TCP 443, last resort behind strict DPI
+ * 3. direct WARP WireGuard       ──► engage.cloudflareclient.com:2408
+ * 4. direct WARP MASQUE          ──► engage.cloudflareclient.com:443
  * ```
  *
  * Steps 1–2 only run when a country is selected. Step 1 delivers "WARP over the
  * new UrbanVPN IP"; if the vendor's WireGuard backend is down (503) or UDP is
- * filtered, step 2 keeps the same exit using an HTTPS-shaped tunnel. Every
- * success is proven with Cloudflare's own `/cdn-cgi/trace` (`loc=` and
+ * filtered, step 2 keeps the same exit using an HTTPS-shaped tunnel.
+ *
+ * 2.2 removed endpoint discovery entirely: WARP is one anycast **name**
+ * ([WarpTarget.HOST]) and Cloudflare routes the session to the edge nearest to
+ * the current egress. Probing prefixes only added delay and handshakes against
+ * hosts that could not answer.
+ *
+ * Every success is proven with Cloudflare's own `/cdn-cgi/trace` (`loc=` and
  * `warp=on`) before the UI says "connected".
  */
 class LarpVpnService : VpnService() {
@@ -72,14 +76,6 @@ class LarpVpnService : VpnService() {
         private const val MASQUE_WAIT_MS = 9_000L
         private const val BACKOFF_BASE_S = 6
         private const val MAX_DIRECT_ATTEMPTS = 5
-
-        private val FALLBACK_WARP_ENDPOINTS = listOf(
-            "162.159.192.1" to 2408,
-            "162.159.193.1" to 2408,
-            "188.114.96.1" to 2408,
-            "162.159.195.1" to 2408,
-            "162.159.192.1" to 500,
-        )
 
         fun start(context: Context, country: String?) {
             val intent = Intent(context, LarpVpnService::class.java).setAction(ACTION_CONNECT)
@@ -347,13 +343,19 @@ class LarpVpnService : VpnService() {
             }
             VpnController.log("UrbanVPN LinkX up", "ok")
 
-            // WARP inside the Urban tunnel. Any anycast endpoint works; try a
-            // couple in case one is rate limited, keeping LinkX up throughout.
-            for ((ip, port) in FALLBACK_WARP_ENDPOINTS.take(3)) {
+            // Straight to the public WARP anycast name. The UrbanVPN exit is
+            // already in [country], so Cloudflare's nearest edge is the one we
+            // want; there is nothing to search or rank.
+            val targets = withContext(Dispatchers.IO) { WarpTarget.udpTargets() }
+            if (targets.isEmpty()) {
+                VpnController.log("${WarpTarget.HOST} çözümlenemedi", "warn")
+                return false
+            }
+            for (target in targets) {
                 if (!running.get() || !scope.isActive) return false
-                if (!startWgTunnel(account, InetSocketAddress(ip, port),
-                        UrbanInnerTransport(tunnel, ip, port))) continue
-                if (verifyExit(country, "WARP over UrbanVPN $ip:$port")) {
+                val ip = target.address.hostAddress ?: continue
+                if (!startWgTunnel(account, target, UrbanInnerTransport(tunnel, ip, target.port))) continue
+                if (verifyExit(country, "WARP engage · $ip")) {
                     connected(
                         VpnController.Transport.URBAN_WG,
                         "UrbanVPN $country → WARP",
@@ -413,7 +415,7 @@ class LarpVpnService : VpnService() {
             hopRef = hop
             VpnController.update {
                 it.copy(
-                    phase = "WARP MASQUE · TCP 443",
+                    phase = "WARP MASQUE · ${WarpTarget.HOST}:443",
                     hops = listOf(
                         VpnController.HopState("urban", hop.label, "up"),
                         VpnController.HopState("warp", "WARP", "wait"),
@@ -459,63 +461,32 @@ class LarpVpnService : VpnService() {
         round: Int,
     ): Boolean {
         teardownTunnelOnly()
-        VpnController.update { it.copy(phase = "WARP uçları taranıyor…") }
-        val candidates = withContext(Dispatchers.IO) {
-            runCatching {
-                Endpoints.smartCandidates(
-                    perPrefix = 6,
-                    ports = intArrayOf(2408, 500, 1701, 4500),
-                    includeV6 = store.includeV6,
-                    includeExperimental = store.includeExperimental,
-                )
-            }.getOrDefault(emptyList())
-        }
-        val scan = withContext(Dispatchers.IO) {
-            runCatching {
-                EndpointScanner.scan(candidates, account.keys(), protector = this@LarpVpnService,
-                    timeoutMs = 1_200, concurrency = 40)
-            }.getOrDefault(emptyList())
-        }
-        runCatching {
-            store.mergeScanResults(
-                scan.map {
-                    AccountStore.EndpointScannerResult(it.candidate.label, it.alive, it.rttMs, it.replyKind)
-                }
-            )
-        }
-
-        val ranked = Selector.rank(country?.uppercase() ?: "??", store, freshScan = scan, untested = candidates)
-        val list = ranked.ifEmpty {
-            candidates.take(MAX_DIRECT_ATTEMPTS).map {
-                Selector.RankedCandidate(it, 1.0, "fallback", null, null, null)
-            }
-        }.filter { rank -> store.includeV6 || !rank.endpoint.ip.contains(":") }
-
+        val targets = withContext(Dispatchers.IO) { WarpTarget.udpTargets() }
         VpnController.update {
             it.copy(
-                maxAttempts = minOf(MAX_DIRECT_ATTEMPTS, list.size),
+                status = VpnController.Status.VERIFYING,
+                transport = VpnController.Transport.WIREGUARD.id,
+                endpoint = WarpTarget.label(),
+                maxAttempts = targets.size,
                 round = round,
+                phase = "WARP WireGuard · ${WarpTarget.HOST}",
             )
         }
-        for ((i, cand) in list.take(MAX_DIRECT_ATTEMPTS).withIndex()) {
+        if (targets.isEmpty()) {
+            VpnController.log("${WarpTarget.HOST} çözümlenemedi (DNS?)", "warn")
+            return false
+        }
+        for ((i, target) in targets.withIndex()) {
             if (!running.get() || !scope.isActive) return false
+            val ip = target.address.hostAddress ?: continue
             VpnController.update {
-                it.copy(
-                    status = VpnController.Status.VERIFYING,
-                    endpoint = cand.endpoint.label,
-                    transport = VpnController.Transport.WIREGUARD.id,
-                    attempt = i + 1,
-                    phase = "WireGuard · ${cand.endpoint.label}",
-                )
+                it.copy(attempt = i + 1, phase = "WireGuard · $ip:${target.port}")
             }
-            if (!startWgTunnel(account, cand.endpoint.socketAddress(), null)) continue
-            if (verifyExit(country, "WireGuard ${cand.endpoint.label}")) {
-                // Learn the trace observation for next time.
-                store.mergeTrace(cand.endpoint.label, VpnController.state.value.colo,
-                    VpnController.state.value.exitLoc, true)
+            if (!startWgTunnel(account, target, null)) continue
+            if (verifyExit(country, "WireGuard $ip:${target.port}")) {
                 connected(
                     VpnController.Transport.WIREGUARD,
-                    cand.endpoint.label,
+                    WarpTarget.label(),
                     VpnController.state.value.colo,
                     VpnController.state.value.exitLoc,
                     country,
@@ -533,8 +504,8 @@ class LarpVpnService : VpnService() {
             it.copy(
                 status = VpnController.Status.VERIFYING,
                 transport = VpnController.Transport.MASQUE.id,
-                endpoint = "${UrbanHop.TARGET_HOST}:443",
-                phase = "WARP MASQUE · TCP 443",
+                endpoint = "${WarpTarget.HOST}:${WarpTarget.MASQUE_PORT}",
+                phase = "WARP MASQUE · ${WarpTarget.HOST}:443",
             )
         }
         return try {
@@ -547,7 +518,7 @@ class LarpVpnService : VpnService() {
             if (verifyExit(country, "Direct MASQUE")) {
                 connected(
                     VpnController.Transport.MASQUE,
-                    "${UrbanHop.TARGET_HOST}:443",
+                    "${WarpTarget.HOST}:${WarpTarget.MASQUE_PORT}",
                     VpnController.state.value.colo,
                     VpnController.state.value.exitLoc,
                     country,

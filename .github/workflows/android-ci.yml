@@ -13,10 +13,11 @@ permissions:
   pull-requests: write
 
 env:
-  VERSION_NAME: "2.1.0"
-  VERSION_CODE: "21000"
-  APP_NAME: "DeCastOne-2.1.0-release.apk"
-  RELEASE_TAG: "android-v2.1.0"
+  # Fallbacks only — the "Resolve version" step overrides these from Gradle.
+  VERSION_NAME: "2.2.0"
+  VERSION_CODE: "22000"
+  APP_NAME: "DeCastOne-2.2.0-release.apk"
+  RELEASE_TAG: "android-v2.2.0"
 
 jobs:
   android:
@@ -34,6 +35,16 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Resolve version from Gradle
+        run: |
+          NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' android/app/build.gradle.kts | head -1)
+          CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' android/app/build.gradle.kts | head -1)
+          echo "VERSION_NAME=$NAME" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$CODE" >> "$GITHUB_ENV"
+          echo "APP_NAME=DeCastOne-$NAME-release.apk" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=android-v$NAME" >> "$GITHUB_ENV"
+          echo "Building $NAME ($CODE)"
+
       - name: Unit tests (protocol vectors + loopback session + Urban chain)
         working-directory: android
         run: |
@@ -47,7 +58,7 @@ jobs:
         run: |
           # Prefer a maintainer secret; otherwise use the repo's stable
           # "community sideload" key so successive releases can update each
-          # other (the old ephemeral-per-run key could not).
+          # other (an ephemeral per-run key could not).
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
             echo "Using maintainer keystore secret"
@@ -69,7 +80,7 @@ jobs:
           ./gradlew :app:assembleRelease --stacktrace 2>&1 | tee gradle-assemble.log
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           cp "$APK" "$APP_NAME"
-          echo "Built: $APK"
+          echo "Built: $APK → $APP_NAME"
           ls -la "$APP_NAME"
 
       - name: Verify APK signature
@@ -83,38 +94,39 @@ jobs:
         run: |
           AAPT=$(find "$ANDROID_SDK_ROOT/build-tools" -name aapt2 | sort -V | tail -n 1)
           "$AAPT" dump badging "$APP_NAME" | grep -E "package:|application-label:"
+          "$AAPT" dump badging "$APP_NAME" | grep -q "versionName='$VERSION_NAME'" \
+            || { echo "versionName mismatch (expected $VERSION_NAME)"; exit 1; }
+          "$AAPT" dump badging "$APP_NAME" | grep -q "versionCode='$VERSION_CODE'" \
+            || { echo "versionCode mismatch (expected $VERSION_CODE)"; exit 1; }
 
-      - name: Create GitHub Release android-v2.1.0 (main / manual dispatch)
+      - name: Create GitHub Release (main / manual dispatch)
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         working-directory: android
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
-          NOTES=$(cat <<'EOF'
-          DeCast One Android **v2.1.0** — paket: `com.plus.mualiy.larp.one`
+          NOTES=$(cat <<EOF
+          DeCast One Android **v${VERSION_NAME}** — paket: com.plus.mualiy.larp.one
 
-          ### Yeni: iki katmanlı çıkış
-          - **UrbanVPN LinkX (WireGuard)** ücretsiz anonim kayıt → gerçek UDP el sıkışması →
-            WARP WireGuard paketleri bu tünelin içinden taşınır → Cloudflare, UrbanVPN
-            çıkış IP'sini görür.
-          - **DPI düşerse HTTPS yolu:** UrbanVPN HTTP CONNECT (gerekirse 443/TLS) →
-            Cloudflare MASQUE CONNECT-IP (TCP 443). Zincir uçtan uca HTTPS görünümünde.
-          - Zincir olmazsa doğrudan WARP WireGuard, sonra doğrudan MASQUE.
-          - Her başarı `/cdn-cgi/trace` ile `loc=` + `warp=on` doğrulanır.
-
-          ### Düzeltmeler
-          - Bağlantıyı kesme çökmesi (Android 8/12 foreground-service kuralı) giderildi.
-          - Trace probu artık tünel içinden gider (keep-alive havuzu kapatıldı) — yanlış IP doğrulaması bitti.
-          - HTTP/2 akış kontrolü eklendi (MASQUE >64 KiB patlaması düzeldi).
-          - Tek TUN/çift tünel sızıntıları, yarım kalan soketler ve yeniden bağlanma yarışları giderildi.
-          - Yeni WARP X25519 anahtarı üretme (rotate) ve kalıcı sürüm imza anahtarı.
+          ### 2.2 — daha doğrudan, daha sakin
+          - WARP artık **tek anycast adı**: engage.cloudflareclient.com. Uç nokta taraması,
+            önek listeleri ve "en iyi IP" denemeleri kaldırıldı; UrbanVPN bağlandıktan sonra
+            doğrudan WARP'a geçilir, Cloudflare oturumu en yakın kenara yönlendirir.
+          - LinkX (UrbanVPN WireGuard) → UrbanVPN HTTPS + WARP MASQUE → doğrudan WARP sırası korunur.
+          - Her bağlantı /cdn-cgi/trace ile loc= + warp=on doğrulanır.
 
           ### Arayüz
-          - Material 3 Expressive, sıfırdan sade tasarım: tek kahraman bağlantı orbu,
-            canlı hız grafiği, rota zinciri, favoriler, arama, son ülkeler, teşhis kayıtları,
-            tema seçimi, otomatik yeniden bağlanma.
-          - Yeni uygulama simgesi (adaptif + monokrom).
+          - **LiquidGlass** birincil tema: hareketli aurora zemini, buzlu cam kartlar,
+            ince ışık kenarları. Material 3 ve **MiuiX** temaları da seçilebilir.
+          - Tek ekran akışı: **Bağlantı · Ülkeler · Ayarlar** (Ağ/teşhis sayfası kaldırıldı).
+          - Canlı trafik bölümü yeniden düzenlendi: tam genişlik hız çizgileri ve
+            sarmalanan rota zinciri — küçük ekran ve büyük yazıda taşma yok.
+          - Tema modu simgelerle: telefon / güneş / ay.
+          - KeepAlive, DNS ve strateji **dropdown**; KeepAlive ve DNS'te "Özel" ile
+            kullanıcı girişi, stratejide yalnız sabit seçenekler.
+          - Uygulama simgesi yeniden çizildi (geçit halkası + cam çekirdek + şimşek),
+            tüm yoğunluklar ve adaptif/monokrom katmanlar dahil.
 
           ### Not
           UrbanVPN altyapısı trafik/istatistik verisi toplayabilir (vendor gizlilik politikası).
@@ -126,7 +138,7 @@ jobs:
           else
             gh release create "$RELEASE_TAG" \
               --target "$GITHUB_SHA" \
-              --title "DeCast One Android v2.1.0" \
+              --title "DeCast One Android v$VERSION_NAME" \
               --notes "$NOTES" \
               "$APP_NAME"
           fi
@@ -150,7 +162,7 @@ jobs:
             echo "### CI build log tail (run ${{ github.run_id }})"
             echo '```'
             echo "--- compiler/test errors ---"
-            grep -E "^\s*(e: |FAILED|> Task.*FAILED)" gradle-tests.log gradle-assemble.log 2>/dev/null | head -40 || true
+            grep -E "^\s*(e: |FAILED|> Task.*FAILED)" gradle-tests.log gradle-assemble.log 2>/dev/null | head -60 || true
             echo '```'
             echo "### Unit test failures"
             python3 - <<'PY' || true
@@ -170,7 +182,7 @@ jobs:
           PY
             echo "<details><summary>gradle-tests.log tail</summary>"
             echo '```'
-            tail -n 40 gradle-tests.log 2>/dev/null || echo "no gradle-tests.log"
+            tail -n 50 gradle-tests.log 2>/dev/null || echo "no gradle-tests.log"
             tail -n 30 gradle-assemble.log 2>/dev/null || true
             echo '```'
             echo "</details>"
@@ -185,8 +197,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DeCastOne-2.1.0-release
-          path: android/DeCastOne-2.1.0-release.apk
+          name: ${{ env.APP_NAME }}
+          path: android/${{ env.APP_NAME }}
 
   python-tests:
     name: Python reference suite

@@ -36,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,8 +45,8 @@ import com.plus.mualiy.larp.one.core.net.UrbanCountries
 import com.plus.mualiy.larp.one.ui.MainViewModel
 import com.plus.mualiy.larp.one.ui.ScreenSpacer
 import com.plus.mualiy.larp.one.ui.expressive.EChip
-import com.plus.mualiy.larp.one.ui.expressive.EDot
-import com.plus.mualiy.larp.one.ui.theme.EColors
+import com.plus.mualiy.larp.one.ui.theme.LocalGlass
+import com.plus.mualiy.larp.one.ui.theme.LocalPalette
 import com.plus.mualiy.larp.one.vpn.VpnController
 
 private enum class Filter { ALL, FAVORITES, RECENT }
@@ -60,10 +59,10 @@ fun CountriesScreen(
 ) {
     val ui by vm.ui.collectAsState()
     val state by VpnController.state.collectAsState()
+    val pal = LocalPalette.current
+    val glass = LocalGlass.current
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(Filter.ALL) }
-
-    val learned = ui.learnedCountries.associate { it.first.uppercase() to it.second }
 
     val source = when (filter) {
         Filter.ALL -> UrbanCountries.ALL
@@ -97,7 +96,7 @@ fun CountriesScreen(
                 letterSpacing = (-0.6).sp,
             )
             Text(
-                "80 çıkış · UrbanVPN <ülke> → WARP aynı ülkede",
+                "UrbanVPN LinkX → WARP · seçtiğin ülkeden çıkış",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
@@ -126,7 +125,7 @@ fun CountriesScreen(
                 FilterChip("Son", filter == Filter.RECENT) { filter = Filter.RECENT }
                 Spacer(Modifier.weight(1f))
                 if (ui.favorites.isNotEmpty()) {
-                    EChip("${ui.favorites.size} favori", EColors.Warn)
+                    EChip("${ui.favorites.size} favori", pal.warn)
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -162,7 +161,6 @@ fun CountriesScreen(
         items(sorted, key = { it.iso2 }) { entry ->
             val active = state.country.equals(entry.iso2, true) || state.exitLoc.equals(entry.iso2, true)
             val favorite = ui.favorites.any { it.equals(entry.iso2, true) }
-            val verified = learned[entry.iso2]
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -175,8 +173,11 @@ fun CountriesScreen(
                         onConnected()
                     }
                     .background(
-                        if (active) EColors.Accent.copy(alpha = 0.10f)
-                        else MaterialTheme.colorScheme.surfaceContainer
+                        when {
+                            active -> pal.accent.copy(alpha = 0.14f)
+                            glass.enabled -> glass.fillTop.copy(alpha = 0.55f)
+                            else -> MaterialTheme.colorScheme.surfaceContainer
+                        }
                     )
                     .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -208,37 +209,26 @@ fun CountriesScreen(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.6.sp,
                         )
-                        if (verified != null) {
-                            Spacer(Modifier.width(8.dp))
-                            EDot(EColors.Accent, 5.dp)
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                "doğrulandı",
-                                color = EColors.Accent,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
                     }
                 }
                 if (active) {
                     Row(
                         Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(EColors.Accent)
+                            .background(pal.accent)
                             .padding(horizontal = 9.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             Icons.Filled.Check,
                             contentDescription = null,
-                            tint = EColors.OnAccent,
+                            tint = pal.onAccent,
                             modifier = Modifier.size(12.dp),
                         )
                         Spacer(Modifier.width(3.dp))
                         Text(
                             "AKTİF",
-                            color = EColors.OnAccent,
+                            color = pal.onAccent,
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Black,
                         )
@@ -248,7 +238,7 @@ fun CountriesScreen(
                     Icon(
                         Icons.Filled.Star,
                         contentDescription = if (favorite) "Favoriden çıkar" else "Favoriye ekle",
-                        tint = if (favorite) EColors.Warn else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                        tint = if (favorite) pal.warn else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -262,6 +252,7 @@ fun CountriesScreen(
 
 @Composable
 private fun FilterChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val pal = LocalPalette.current
     Box(
         Modifier
             .clip(RoundedCornerShape(50))
@@ -271,14 +262,14 @@ private fun FilterChip(text: String, selected: Boolean, onClick: () -> Unit) {
                 onClick = onClick,
             )
             .background(
-                if (selected) EColors.Accent
+                if (selected) pal.accent
                 else MaterialTheme.colorScheme.surfaceContainerHigh
             )
             .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
         Text(
             text,
-            color = if (selected) EColors.OnAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (selected) pal.onAccent else MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
         )

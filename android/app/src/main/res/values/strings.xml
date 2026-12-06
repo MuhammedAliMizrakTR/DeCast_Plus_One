@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DeCast One</string>
-    <string name="tagline">Mualiy Labs V3 · UrbanVPN → WARP</string>
+    <string name="tagline">LiquidGlass · UrbanVPN → WARP</string>
 
     <!-- Notifications -->
     <string name="notif_channel_name">VPN connection</string>
@@ -56,6 +56,6 @@
     <string name="settings_keepalive">Persistent keepalive (s)</string>
     <string name="settings_experimental">Experimental prefixes</string>
     <string name="settings_ipv6">IPv6 endpoints</string>
-    <string name="settings_about">DeCast One 2.1.0 — Mualiy Labs V3</string>
+    <string name="settings_about">DeCast One 2.2.0 — Mualiy Labs V3</string>
     <string name="settings_wipe">Erase account &amp; cache</string>
 </resources>
