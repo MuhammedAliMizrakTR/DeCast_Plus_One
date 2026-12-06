@@ -38,6 +38,21 @@ sudo wg-quick up ~/.decastone/decastone.conf
 decastone dashboard                 # Mualiy Labs web konsolu
 ```
 
+## 📱 Android Uygulaması — v1.0.0 (`com.plus.mualiy.larp.one`)
+
+`android/` dizininde tam donanımlı Android istemcisi: **Liquid Glass** (Jetpack
+Compose) tasarımlı arayüz, **tam VPN servisi** (VpnService + kullanıcı uzayı
+WireGuard motoru), **doğrulamalı ülke seçimi** — minSdk 24 / targetSdk 37.
+
+```bash
+cd android && ./gradlew :app:assembleDebug && ./gradlew :app:testDebugUnitTest
+```
+
+- 🧊 Liquid Glass UI: gerçek arka plan blur, cam paneller, süzülen küreler, nabız halkası
+- 🔐 Noise_IKpsk2 motoru — Python referansıyla **bayt-bayt altın vektörlerle** çapraz doğrulandı
+- 🎯 rank → verify (`cdn-cgi/trace`) → learn ülke seçim döngüsü (aynı çekirdek algoritma)
+- 📦 1.0 release runbook + fastlane metadata: [android/README.md](android/README.md)
+
 ## 🇬🇧 English — What Is This?
 
 Cloudflare WARP routes your traffic through the nearest Cloudflare edge (colo)

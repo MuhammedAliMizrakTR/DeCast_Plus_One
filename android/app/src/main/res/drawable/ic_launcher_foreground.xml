@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- glass shield glyph -->
+    <path
+        android:fillColor="#FFF6821F"
+        android:pathData="M54,26L32,36v14c0,13 9.4,25 22,27 12.6,-2 22,-14 22,-27V36L54,26zM54,72c-8,-1.4 -15,-9.6 -15,-19.6V40l15,-7.5L69,40v12.4C69,62.4 62,70.6 54,72z" />
+    <path
+        android:fillColor="#FFF6821F"
+        android:pathData="M51,56.5l-6,-6 3.2,-3.2L51,50.1l9.8,-9.8 3.2,3.2z" />
+</vector>

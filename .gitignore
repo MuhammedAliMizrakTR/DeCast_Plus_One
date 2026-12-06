@@ -25,3 +25,12 @@ decastone.conf
 .idea/
 .vscode/
 .DS_Store
+
+# Android build outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.apk
+*.aab
