@@ -262,7 +262,7 @@ fun PowerOrb(
         label = "orbPulse",
     )
     val breathe by animateFloatAsState(
-        if (active || busy) pulse else 1f,
+        if (active || busy) pulse.value else 1f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 120f),
         label = "orbBreathe",
     )
@@ -286,7 +286,7 @@ fun PowerOrb(
                 center = center,
             )
         }
-        Canvas(Modifier.size(214.dp).rotate(sweep)) {
+        Canvas(Modifier.size(214.dp).rotate(sweep.value)) {
             val radius = size.minDimension / 2f - 2.dp.toPx()
             drawCircle(
                 color = tint.copy(alpha = 0.35f),
