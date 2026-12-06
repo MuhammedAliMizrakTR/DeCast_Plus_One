@@ -34,3 +34,10 @@ android/local.properties
 android/.idea/
 *.apk
 *.aab
+
+# CI scratch
+android/ci-logs/
+android/release.keystore
+
+# Generated store art (regenerate with tools/gen_icon.py)
+# art/ is committed on purpose

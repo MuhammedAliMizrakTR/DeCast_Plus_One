@@ -7,6 +7,8 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * Minimal HTTP/2 client connection (RFC 9113) — just enough for a MASQUE
@@ -32,6 +34,8 @@ class H2Connection(
         const val FLAG_ACK = 0x1
 
         const val SETTINGS_ENABLE_CONNECT_PROTOCOL = 0x8
+        const val SETTINGS_INITIAL_WINDOW_SIZE = 0x4
+        const val DEFAULT_WINDOW = 65_535L
 
         /** Frame builder: length(24) type(8) flags(8) stream(31) payload. */
         fun frame(type: Int, flags: Int, streamId: Int, payload: ByteArray): ByteArray {
@@ -54,6 +58,16 @@ class H2Connection(
 
     val closed = AtomicBoolean(false)
     private val writeLock = Any()
+
+    // -- HTTP/2 flow control (sending side) --------------------------------
+    // The server advertises a window; we may not send more than it allows.
+    // Without this, a >64 KiB burst is a protocol violation and Cloudflare
+    // resets the CONNECT-IP stream — which looked like a random tunnel drop.
+    private val flowLock = ReentrantLock()
+    private val flowChanged = flowLock.newCondition()
+    private var connWindow = DEFAULT_WINDOW
+    private var initialWindow = DEFAULT_WINDOW
+    private val streamWindows = HashMap<Int, Long>()
 
     // stream 1 state (the CONNECT-IP session)
     private val headerQueue = ArrayBlockingQueue<List<Pair<String, String>>>(4)
@@ -98,9 +112,11 @@ class H2Connection(
 
     private fun handle(f: Frame) {
         when (f.type) {
-            TYPE_SETTINGS -> if (f.flags and FLAG_ACK == 0) {
-                // acknowledge; also consume values (we accept defaults)
-                send(TYPE_SETTINGS, FLAG_ACK, 0, ByteArray(0))
+            TYPE_SETTINGS -> {
+                if (f.flags and FLAG_ACK == 0) {
+                    applyPeerSettings(f.payload)
+                    send(TYPE_SETTINGS, FLAG_ACK, 0, ByteArray(0))
+                }
             }
             TYPE_PING -> if (f.flags and FLAG_ACK == 0) {
                 send(TYPE_PING, FLAG_ACK, 0, f.payload)
@@ -119,7 +135,7 @@ class H2Connection(
                 onStreamClose?.invoke(f.streamId)
             }
             TYPE_GOAWAY -> close()
-            TYPE_WINDOW_UPDATE -> { /* plenty of window */ }
+            TYPE_WINDOW_UPDATE -> applyWindowUpdate(f.streamId, f.payload)
         }
     }
 
@@ -169,7 +185,66 @@ class H2Connection(
             ?: throw IOException("h2 response headers timed out")
 
     fun sendData(streamId: Int, payload: ByteArray) {
-        send(TYPE_DATA, 0, streamId, payload)
+        var off = 0
+        while (off < payload.size) {
+            val n = minOf(payload.size - off, 16_000)
+            awaitWindow(streamId, n)
+            send(TYPE_DATA, 0, streamId, payload.copyOfRange(off, off + n))
+            off += n
+        }
+    }
+
+    private fun applyPeerSettings(payload: ByteArray) {
+        var i = 0
+        flowLock.withLock {
+            while (i + 5 < payload.size) {
+                val id = ((payload[i].toInt() and 0xFF) shl 8) or (payload[i + 1].toInt() and 0xFF)
+                val v = ((payload[i + 2].toLong() and 0xFF) shl 24) or
+                    ((payload[i + 3].toLong() and 0xFF) shl 16) or
+                    ((payload[i + 4].toLong() and 0xFF) shl 8) or
+                    (payload[i + 5].toLong() and 0xFF)
+                if (id == SETTINGS_INITIAL_WINDOW_SIZE) {
+                    val delta = v - initialWindow
+                    initialWindow = v
+                    for (k in streamWindows.keys.toList()) {
+                        streamWindows[k] = (streamWindows[k] ?: 0L) + delta
+                    }
+                }
+                i += 6
+            }
+            flowChanged.signalAll()
+        }
+    }
+
+    private fun applyWindowUpdate(streamId: Int, payload: ByteArray) {
+        if (payload.size < 4) return
+        val delta = ((payload[0].toLong() and 0xFF) shl 24) or
+            ((payload[1].toLong() and 0xFF) shl 16) or
+            ((payload[2].toLong() and 0xFF) shl 8) or
+            (payload[3].toLong() and 0xFF)
+        flowLock.withLock {
+            if (streamId == 0) connWindow += delta
+            else streamWindows[streamId] = (streamWindows[streamId] ?: initialWindow) + delta
+            flowChanged.signalAll()
+        }
+    }
+
+    private fun awaitWindow(streamId: Int, n: Int) {
+        flowLock.withLock {
+            val deadline = System.currentTimeMillis() + 15_000
+            while (true) {
+                if (closed.get()) throw IOException("h2 connection closed")
+                val sw = streamWindows.getOrPut(streamId) { initialWindow }
+                if (connWindow >= n && sw >= n) {
+                    connWindow -= n
+                    streamWindows[streamId] = sw - n
+                    return
+                }
+                val left = deadline - System.currentTimeMillis()
+                if (left <= 0) throw IOException("h2 send window exhausted")
+                flowChanged.await(minOf(left, 200L), TimeUnit.MILLISECONDS)
+            }
+        }
     }
 
     fun onData(streamId: Int, listener: (ByteArray) -> Unit) {
@@ -178,6 +253,7 @@ class H2Connection(
 
     fun close() {
         if (closed.compareAndSet(false, true)) {
+            flowLock.withLock { flowChanged.signalAll() }
             runCatching { input.close() }
             runCatching { output.close() }
         }

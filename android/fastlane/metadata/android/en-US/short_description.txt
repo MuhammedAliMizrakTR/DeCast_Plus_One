@@ -1,1 +1,1 @@
-Liquid Glass WARP VPN with verified country selection. Reverse-engineered Cloudflare anycast, real VPN service.
+Two-hop country VPN: free UrbanVPN WireGuard into Cloudflare WARP, HTTPS fallback for DPI. Verified exits, Material 3 Expressive.

@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DeCast One</string>
-    <string name="tagline">Mualiy Labs V3 · Country-selectable WARP</string>
+    <string name="tagline">Mualiy Labs V3 · UrbanVPN → WARP</string>
 
     <!-- Notifications -->
     <string name="notif_channel_name">VPN connection</string>
     <string name="notif_channel_desc">Ongoing VPN connection status</string>
-    <string name="notif_connected">Connected — exit: %1$s</string>
-    <string name="notif_connecting">Connecting…</string>
-    <string name="notif_disconnected">Disconnected</string>
+    <string name="notif_connected">Bağlı — çıkış: %1$s</string>
+    <string name="notif_connecting">Bağlanıyor…</string>
+    <string name="notif_disconnected">Bağlantı kesildi</string>
 
     <!-- Actions -->
     <string name="action_connect">Connect</string>
-    <string name="action_disconnect">Disconnect</string>
+    <string name="action_disconnect">Bağlantıyı kes</string>
     <string name="action_grant_vpn">Allow VPN permission</string>
 
     <!-- Tabs -->
@@ -56,6 +56,6 @@
     <string name="settings_keepalive">Persistent keepalive (s)</string>
     <string name="settings_experimental">Experimental prefixes</string>
     <string name="settings_ipv6">IPv6 endpoints</string>
-    <string name="settings_about">DeCast One 1.0.0 — Mualiy Labs V3</string>
+    <string name="settings_about">DeCast One 2.1.0 — Mualiy Labs V3</string>
     <string name="settings_wipe">Erase account &amp; cache</string>
 </resources>

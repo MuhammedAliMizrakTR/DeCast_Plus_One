@@ -5,12 +5,18 @@ on:
     branches: [main]
     paths: ["android/**", ".github/workflows/android-ci.yml"]
   pull_request:
-    paths: ["android/**"]
+    paths: ["android/**", ".github/workflows/android-ci.yml"]
   workflow_dispatch:
 
 permissions:
   contents: write
   pull-requests: write
+
+env:
+  VERSION_NAME: "2.1.0"
+  VERSION_CODE: "21000"
+  APP_NAME: "DeCastOne-2.1.0-release.apk"
+  RELEASE_TAG: "android-v2.1.0"
 
 jobs:
   android:
@@ -28,64 +34,101 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Unit tests (protocol vectors + loopback session)
+      - name: Unit tests (protocol vectors + loopback session + Urban chain)
         working-directory: android
         run: |
           set -o pipefail
           ./gradlew :app:testDebugUnitTest --stacktrace 2>&1 | tee gradle-tests.log
 
-      - name: Generate release keystore (ephemeral CI key)
+      - name: Prepare signing key
         working-directory: android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          keytool -genkeypair -v -keystore release.keystore -alias decastone \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass decastone123 -keypass decastone123 \
-            -dname "CN=DeCast One, OU=Mualiy Labs, O=Mualiy Labs, L=Istanbul, C=TR"
+          # Prefer a maintainer secret; otherwise use the repo's stable
+          # "community sideload" key so successive releases can update each
+          # other (the old ephemeral-per-run key could not).
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
+            echo "Using maintainer keystore secret"
+          else
+            cp keystore/decastone-release.p12 release.keystore
+            echo "Using repo sideload keystore"
+          fi
+          ls -la release.keystore
 
       - name: Assemble signed release APK
         working-directory: android
         env:
           KEYSTORE_FILE: release.keystore
-          KEYSTORE_PASSWORD: decastone123
+          KEYSTORE_PASSWORD: decastone2026
           KEY_ALIAS: decastone
-          KEY_PASSWORD: decastone123
+          KEY_PASSWORD: decastone2026
         run: |
           set -o pipefail
           ./gradlew :app:assembleRelease --stacktrace 2>&1 | tee gradle-assemble.log
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
-          cp "$APK" "DeCastOne-2.0.0-release.apk"
+          cp "$APK" "$APP_NAME"
           echo "Built: $APK"
-          ls -la DeCastOne-2.0.0-release.apk
+          ls -la "$APP_NAME"
 
       - name: Verify APK signature
         working-directory: android
         run: |
           APKSIGNER=$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner | sort -V | tail -n 1)
-          "$APKSIGNER" verify --print-certs DeCastOne-2.0.0-release.apk
+          "$APKSIGNER" verify --print-certs "$APP_NAME"
 
-      - name: Create GitHub Release android-v2.0.0 (main only)
+      - name: Verify version metadata
+        working-directory: android
+        run: |
+          AAPT=$(find "$ANDROID_SDK_ROOT/build-tools" -name aapt2 | sort -V | tail -n 1)
+          "$AAPT" dump badging "$APP_NAME" | grep -E "package:|application-label:"
+
+      - name: Create GitHub Release android-v2.1.0 (main / manual dispatch)
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         working-directory: android
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
-          NOTES="DeCast One Android v2.0.0 — paket: com.plus.mualiy.larp.one
-          - Yeni mimari: UrbanVPN -> WARP zinciri (cift hop) — secilen ulkeden UrbanVPN,
-            ayni ulkeden WARP cikisi: cihaz > UrbanVPN <ulke> > WARP > internet
-          - Material 3 Expressive tasarim dili (canli renkler, cesur sekiller)
-          - 80 ulke sabit liste (UrbanVPN altyapisi)
-          - Dinamik basari modu: zincir > dogrudan MASQUE > WireGuard; backoff ile surekli deneme
-          - MTU 1280 sabit; MASQUE CONNECT-IP TCP 443; tam VpnService
-          - Not: UrbanVPN altyapisi trafik verisi toplayabilir (bkz. ayarlar gizlilik notu)"
-          if gh release view android-v2.0.0 >/dev/null 2>&1; then
-            gh release upload android-v2.0.0 DeCastOne-2.0.0-release.apk --clobber
+          NOTES=$(cat <<'EOF'
+          DeCast One Android **v2.1.0** — paket: `com.plus.mualiy.larp.one`
+
+          ### Yeni: iki katmanlı çıkış
+          - **UrbanVPN LinkX (WireGuard)** ücretsiz anonim kayıt → gerçek UDP el sıkışması →
+            WARP WireGuard paketleri bu tünelin içinden taşınır → Cloudflare, UrbanVPN
+            çıkış IP'sini görür.
+          - **DPI düşerse HTTPS yolu:** UrbanVPN HTTP CONNECT (gerekirse 443/TLS) →
+            Cloudflare MASQUE CONNECT-IP (TCP 443). Zincir uçtan uca HTTPS görünümünde.
+          - Zincir olmazsa doğrudan WARP WireGuard, sonra doğrudan MASQUE.
+          - Her başarı `/cdn-cgi/trace` ile `loc=` + `warp=on` doğrulanır.
+
+          ### Düzeltmeler
+          - Bağlantıyı kesme çökmesi (Android 8/12 foreground-service kuralı) giderildi.
+          - Trace probu artık tünel içinden gider (keep-alive havuzu kapatıldı) — yanlış IP doğrulaması bitti.
+          - HTTP/2 akış kontrolü eklendi (MASQUE >64 KiB patlaması düzeldi).
+          - Tek TUN/çift tünel sızıntıları, yarım kalan soketler ve yeniden bağlanma yarışları giderildi.
+          - Yeni WARP X25519 anahtarı üretme (rotate) ve kalıcı sürüm imza anahtarı.
+
+          ### Arayüz
+          - Material 3 Expressive, sıfırdan sade tasarım: tek kahraman bağlantı orbu,
+            canlı hız grafiği, rota zinciri, favoriler, arama, son ülkeler, teşhis kayıtları,
+            tema seçimi, otomatik yeniden bağlanma.
+          - Yeni uygulama simgesi (adaptif + monokrom).
+
+          ### Not
+          UrbanVPN altyapısı trafik/istatistik verisi toplayabilir (vendor gizlilik politikası).
+          WARP katmanı içeriği şifreler. Bu resmi olmayan bir istemcidir.
+          EOF
+          )
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$APP_NAME" --clobber
           else
-            gh release create android-v2.0.0 \
+            gh release create "$RELEASE_TAG" \
               --target "$GITHUB_SHA" \
-              --title "DeCast One Android v2.0.0" \
+              --title "DeCast One Android v2.1.0" \
               --notes "$NOTES" \
-              DeCastOne-2.0.0-release.apk
+              "$APP_NAME"
           fi
 
       - name: Collect debug logs
@@ -107,7 +150,7 @@ jobs:
             echo "### CI build log tail (run ${{ github.run_id }})"
             echo '```'
             echo "--- compiler/test errors ---"
-            grep -E "^\s*(e: |FAILED|> Task.*FAILED)" gradle-tests.log gradle-assemble.log 2>/dev/null | head -30 || true
+            grep -E "^\s*(e: |FAILED|> Task.*FAILED)" gradle-tests.log gradle-assemble.log 2>/dev/null | head -40 || true
             echo '```'
             echo "### Unit test failures"
             python3 - <<'PY' || true
@@ -142,8 +185,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DeCastOne-2.0.0-release
-          path: android/DeCastOne-2.0.0-release.apk
+          name: DeCastOne-2.1.0-release
+          path: android/DeCastOne-2.1.0-release.apk
 
   python-tests:
     name: Python reference suite

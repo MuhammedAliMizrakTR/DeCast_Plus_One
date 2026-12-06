@@ -1,33 +1,86 @@
 package com.plus.mualiy.larp.one.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.plus.mualiy.larp.one.core.net.ColoDb
 import com.plus.mualiy.larp.one.core.net.UrbanCountries
 import com.plus.mualiy.larp.one.ui.MainViewModel
-import com.plus.mualiy.larp.one.ui.expressive.ECard
+import com.plus.mualiy.larp.one.ui.ScreenSpacer
 import com.plus.mualiy.larp.one.ui.expressive.EChip
-import com.plus.mualiy.larp.one.ui.expressive.ERow
+import com.plus.mualiy.larp.one.ui.expressive.EDot
 import com.plus.mualiy.larp.one.ui.theme.EColors
 import com.plus.mualiy.larp.one.vpn.VpnController
 
+private enum class Filter { ALL, FAVORITES, RECENT }
+
 @Composable
-fun CountriesScreen(onConnect: (String?) -> Unit, vm: MainViewModel) {
+fun CountriesScreen(
+    vm: MainViewModel,
+    onConnect: (String?) -> Unit,
+    onConnected: () -> Unit,
+) {
+    val ui by vm.ui.collectAsState()
     val state by VpnController.state.collectAsState()
-    val all = UrbanCountries.ALL // fixed 80
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf(Filter.ALL) }
+
+    val learned = ui.learnedCountries.associate { it.first.uppercase() to it.second }
+
+    val source = when (filter) {
+        Filter.ALL -> UrbanCountries.ALL
+        Filter.FAVORITES -> UrbanCountries.ALL.filter { e -> ui.favorites.any { it.equals(e.iso2, true) } }
+        Filter.RECENT -> ui.recents.mapNotNull { code ->
+            UrbanCountries.byIso(code)?.let { UrbanCountries.Entry(it.iso2, it.name) }
+        }
+    }
+    val filtered = if (query.isBlank()) source else source.filter {
+        it.name.contains(query, true) || it.iso2.contains(query, true)
+    }
+    val sorted = filtered.sortedWith(
+        compareBy<UrbanCountries.Entry>(
+            { e -> !ui.favorites.any { it.equals(e.iso2, true) } },
+            { e -> e.name },
+        )
+    )
 
     LazyColumn(
         Modifier
@@ -35,34 +88,199 @@ fun CountriesScreen(onConnect: (String?) -> Unit, vm: MainViewModel) {
             .padding(horizontal = 20.dp),
     ) {
         item {
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(14.dp))
             Text(
-                "Countries",
-                fontSize = 32.sp,
-                fontWeight = FontWeight.Black,
+                "Ülkeler",
                 color = MaterialTheme.colorScheme.onBackground,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = (-0.6).sp,
             )
             Text(
-                "80 sabit çıkış · UrbanVPN → WARP zinciri aynı ülkede",
-                color = EColors.TextDim, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                "80 çıkış · UrbanVPN <ülke> → WARP aynı ülkede",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
             )
             Spacer(Modifier.height(14.dp))
-        }
-        items(all) { e ->
-            val active = state.country.equals(e.iso2, true) || state.exitLoc.equals(e.iso2, true)
-            ECard {
-                ERow(
-                    title = "${ColoDb.flag(e.iso2)}  ${e.name}",
-                    subtitle = e.iso2 + (if (active) " · aktif zincir" else ""),
-                    trailing = {
-                        if (active) EChip("ACTIVE", EColors.Ok)
-                        else EChip("ZİNCİR", EColors.Accent, dim = true)
-                    },
-                    onClick = { onConnect(e.iso2) },
-                )
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Ülke ara…", fontSize = 14.sp) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Temizle")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip("Tümü", filter == Filter.ALL) { filter = Filter.ALL }
+                FilterChip("Favoriler", filter == Filter.FAVORITES) { filter = Filter.FAVORITES }
+                FilterChip("Son", filter == Filter.RECENT) { filter = Filter.RECENT }
+                Spacer(Modifier.weight(1f))
+                if (ui.favorites.isNotEmpty()) {
+                    EChip("${ui.favorites.size} favori", EColors.Warn)
+                }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(14.dp))
         }
-        item { Spacer(Modifier.height(28.dp)) }
+
+        if (sorted.isEmpty()) {
+            item {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 46.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("🌍", fontSize = 38.sp)
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            when {
+                                query.isNotBlank() -> "\"$query\" için sonuç yok"
+                                filter == Filter.FAVORITES -> "Henüz favori yok"
+                                filter == Filter.RECENT -> "Henüz bağlantı geçmişi yok"
+                                else -> "Ülke bulunamadı"
+                            },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+        }
+
+        items(sorted, key = { it.iso2 }) { entry ->
+            val active = state.country.equals(entry.iso2, true) || state.exitLoc.equals(entry.iso2, true)
+            val favorite = ui.favorites.any { it.equals(entry.iso2, true) }
+            val verified = learned[entry.iso2]
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .clickable(
+                        interactionSource = MutableInteractionSource(),
+                        indication = null,
+                    ) {
+                        onConnect(entry.iso2)
+                        onConnected()
+                    }
+                    .background(
+                        if (active) EColors.Accent.copy(alpha = 0.10f)
+                        else MaterialTheme.colorScheme.surfaceContainer
+                    )
+                    .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(ColoDb.flag(entry.iso2), fontSize = 21.sp)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        entry.name,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            entry.iso2,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp,
+                        )
+                        if (verified != null) {
+                            Spacer(Modifier.width(8.dp))
+                            EDot(EColors.Accent, 5.dp)
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                "doğrulandı",
+                                color = EColors.Accent,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+                if (active) {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(EColors.Accent)
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.Check,
+                            contentDescription = null,
+                            tint = EColors.OnAccent,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            "AKTİF",
+                            color = EColors.OnAccent,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                    }
+                }
+                IconButton(onClick = { vm.toggleFavorite(entry.iso2) }) {
+                    Icon(
+                        Icons.Filled.Star,
+                        contentDescription = if (favorite) "Favoriden çıkar" else "Favoriye ekle",
+                        tint = if (favorite) EColors.Warn else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(7.dp))
+        }
+
+        item { ScreenSpacer() }
+    }
+}
+
+@Composable
+private fun FilterChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .clickable(
+                interactionSource = MutableInteractionSource(),
+                indication = null,
+                onClick = onClick,
+            )
+            .background(
+                if (selected) EColors.Accent
+                else MaterialTheme.colorScheme.surfaceContainerHigh
+            )
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text,
+            color = if (selected) EColors.OnAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+        )
     }
 }
