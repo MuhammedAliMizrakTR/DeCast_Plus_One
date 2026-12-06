@@ -151,7 +151,7 @@ fun HomeScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                EChip("v2.2.1", pal.accent)
+                EChip("v2.2.2", pal.accent)
             }
         }
 
@@ -195,7 +195,7 @@ fun HomeScreen(
                     Spacer(Modifier.height(6.dp))
 
                     BoxWithConstraints {
-                        val orb = minOf(maxWidth * 0.68f, 238.dp)
+                        val orb = minOf(maxWidth * 0.66f, 232.dp)
                         PowerOrb(
                             active = connected,
                             busy = busy,
@@ -203,11 +203,6 @@ fun HomeScreen(
                                 connected -> "DURDUR"
                                 busy -> "BEKLE"
                                 else -> "BAŞLAT"
-                            },
-                            sublabel = when {
-                                connected -> sessionTime(state.connectedAt, now)
-                                busy -> (state.phase ?: "bağlanıyor")
-                                else -> "dokun ve bağlan"
                             },
                             size = orb,
                             onClick = {
@@ -221,7 +216,29 @@ fun HomeScreen(
                         )
                     }
 
-                    Spacer(Modifier.height(4.dp))
+                    // Detail lives outside the orb: long phases (WireGuard
+                    // endpoints, errors) can never overflow the circle.
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        when {
+                            connected -> sessionTime(state.connectedAt, now)
+                            busy -> state.phase ?: "bağlanıyor…"
+                            error -> state.message ?: "bağlantı kurulamadı"
+                            else -> "dokun ve bağlan"
+                        },
+                        color = if (error) pal.bad else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = 15.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp),
+                    )
+
+                    Spacer(Modifier.height(8.dp))
 
                     Row(
                         Modifier

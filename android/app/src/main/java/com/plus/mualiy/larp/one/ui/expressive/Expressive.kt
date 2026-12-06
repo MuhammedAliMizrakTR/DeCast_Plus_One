@@ -183,7 +183,7 @@ fun ECard(
     Box(
         modifier
             .fillMaxWidth()
-            .then(if (glass.enabled) Modifier.shadow(14.dp, shape, clip = false) else Modifier)
+            .then(if (glass.enabled) Modifier.shadow(8.dp, shape, clip = false) else Modifier)
             .clip(shape)
             .background(background)
             .then(
@@ -199,17 +199,6 @@ fun ECard(
                     Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), shape)
                 }
             )
-            .drawBehind {
-                if (glass.enabled) {
-                    drawRect(
-                        Brush.linearGradient(
-                            listOf(glass.sheen, Color.Transparent, Color.White.copy(alpha = glass.sheen.alpha * 0.35f)),
-                            start = Offset.Zero,
-                            end = Offset(size.width, size.height * 1.35f),
-                        )
-                    )
-                }
-            },
     ) {
         Column(content = content)
     }
@@ -331,7 +320,6 @@ fun PowerOrb(
     active: Boolean,
     busy: Boolean,
     label: String,
-    sublabel: String,
     modifier: Modifier = Modifier,
     size: Dp = 244.dp,
     onClick: () -> Unit,
@@ -422,27 +410,17 @@ fun PowerOrb(
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                PowerGlyph(color = pal.onAccent, size = size * 0.165f)
-                Spacer(Modifier.height(6.dp))
+                PowerGlyph(color = pal.onAccent, size = size * 0.17f)
+                Spacer(Modifier.height(7.dp))
                 Text(
                     label,
                     color = pal.onAccent,
-                    fontSize = 18.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Black,
-                    letterSpacing = 1.6.sp,
+                    letterSpacing = 1.4.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    sublabel,
-                    color = pal.onAccent.copy(alpha = 0.80f),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.5.sp,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 1.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
         }

@@ -2,7 +2,7 @@
 
 **LiquidGlass** (varsayılan) · Material 3 · MiuiX temaları; iki katmanlı
 (UrbanVPN → WARP) ülke seçimli VPN.
-Paket: `com.plus.mualiy.larp.one` · minSdk 24 · targetSdk 37 · **v2.2.1 (22001)**
+Paket: `com.plus.mualiy.larp.one` · minSdk 24 · targetSdk 37 · **v2.2.2 (22002)**
 
 ---
 
@@ -118,9 +118,9 @@ CI (`.github/workflows/android-ci.yml`) main’e push veya manuel dispatch’te:
 1. birim testleri (protokol vektörleri, loopback, Urban ayrıştırıcıları,
    IPv4/UDP çerçeveleme),
 2. sürümü Gradle’dan okur (`versionName` → APK adı ve release etiketi),
-3. imzalı release APK (`DeCastOne-2.2.1-release.apk`),
+3. imzalı release APK (`DeCastOne-2.2.2-release.apk`),
 4. `apksigner verify` + `aapt2 dump badging` sürüm kontrolü,
-5. GitHub Release **`android-v2.2.1`** (APK asset).
+5. GitHub Release **`android-v2.2.2`** (APK asset).
 
 ### İmza anahtarı
 

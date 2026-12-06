@@ -1,0 +1,8 @@
+2.2.2 — büyük yazı ölçeği ve LinkX düzeltmeleri.
+
+• Sistem yazı tipi 2x olsa bile arayüz taşmıyor: yazı ölçeği 1.15x ile sınırlandı, uzun durum metni orbun dışına taşındı, alt gezinme çubuğu Scaffold içine alındı (kartların üstüne binmiyor).
+• LiquidGlass kartları sadeleştirildi; içeride hayalet dikdörtgen bırakan parlama katmanı kaldırıldı.
+• UrbanVPN LinkX peer yanıtı artık iç içe endpoint/address nesnelerini ve `ip` alanını çözüyor; hata halinde yanıtın ilk 200 karakteri loglanıyor.
+• LinkX içinde WARP yanıtları WireGuard mesaj tipine göre kabul ediliyor (farklı portan gelen anycast yanıtları artık düşmüyor).
+• `warp=on` doğrulandıysa ülke farkı bağlantıyı düşürmüyor, uyarı olarak gösteriliyor.
+• TUN'a ikinci DNS eklendi; el sıkışma ve yeniden deneme süreleri kısaltıldı.

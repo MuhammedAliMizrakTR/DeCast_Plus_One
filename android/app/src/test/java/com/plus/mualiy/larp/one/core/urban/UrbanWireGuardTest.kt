@@ -16,11 +16,11 @@ class UrbanWireGuardTest {
         val root = JSONObject(
             """
             {
-              "publicKey": "peer-pub-b64",
+              "publicKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
               "endpoint": "wg-de.urban-vpn.example:51820",
               "address": "10.44.7.2/32",
               "dns": "10.44.0.1",
-              "presharedKey": "psk-b64",
+              "presharedKey": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
               "mtu": "1420",
               "country": "DE"
             }
@@ -28,12 +28,12 @@ class UrbanWireGuardTest {
         )
         val cfg = UrbanApi.parsePeer(root, "de")
         assertEquals("DE", cfg.countryIso2)
-        assertEquals("peer-pub-b64", cfg.peerPublicKey)
+        assertEquals("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", cfg.peerPublicKey)
         assertEquals("wg-de.urban-vpn.example", cfg.endpointHost)
         assertEquals(51820, cfg.endpointPort)
         assertEquals("10.44.7.2", cfg.address)
         assertEquals("10.44.0.1", cfg.dns)
-        assertEquals("psk-b64", cfg.presharedKey)
+        assertEquals("BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=", cfg.presharedKey)
         assertEquals(1420, cfg.mtu)
     }
 
@@ -43,7 +43,7 @@ class UrbanWireGuardTest {
             """
             {
               "result": {
-                "peer": { "peerPublicKey": "abc=", "serverAddress": "185.1.2.3" },
+                "peer": { "peerPublicKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "serverAddress": "185.1.2.3" },
                 "port": "2408",
                 "internalAddress": "10.9.9.9/32"
               }
@@ -51,12 +51,50 @@ class UrbanWireGuardTest {
             """.trimIndent()
         )
         val cfg = UrbanApi.parsePeer(root, "us")
-        assertEquals("abc=", cfg.peerPublicKey)
+        assertEquals("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", cfg.peerPublicKey)
         assertEquals("185.1.2.3", cfg.endpointHost)
         assertEquals(2408, cfg.endpointPort)
         assertEquals("10.9.9.9", cfg.address)
         assertEquals("1.1.1.1", cfg.dns) // default
         assertEquals("0.0.0.0/0", cfg.allowedIps) // default
+    }
+
+    @Test
+    fun `protobuf style nested endpoint and address objects are parsed`() {
+        val root = JSONObject(
+            """
+            {
+              "wg": {
+                "peer": {
+                  "publicKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+                  "endpoint": { "host": "de1.edge.example", "port": 51820 },
+                  "address": { "ip": "10.8.0.7", "mask": 32 }
+                }
+              }
+            }
+            """.trimIndent()
+        )
+        val cfg = UrbanApi.parsePeer(root, "de")
+        assertEquals("de1.edge.example", cfg.endpointHost)
+        assertEquals(51820, cfg.endpointPort)
+        assertEquals("10.8.0.7", cfg.address)
+    }
+
+    @Test
+    fun `private client address wins over a public server address`() {
+        val root = JSONObject(
+            """
+            {
+              "peerPublicKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+              "serverAddress": "185.1.2.3",
+              "endpoint": "185.1.2.3:51820",
+              "client": { "address": "172.16.4.9/32" }
+            }
+            """.trimIndent()
+        )
+        val cfg = UrbanApi.parsePeer(root, "us")
+        assertEquals("172.16.4.9", cfg.address)
+        assertEquals("185.1.2.3", cfg.endpointHost)
     }
 
     @Test(expected = UrbanApi.UrbanApiException::class)

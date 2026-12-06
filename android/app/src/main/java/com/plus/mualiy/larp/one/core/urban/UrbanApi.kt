@@ -253,30 +253,28 @@ object UrbanApi {
                 root.optString("error").ifBlank { "status $status" }
             }))
         }
-        val peerKey = firstString(root, "publicKey", "peerPublicKey", "serverPublicKey", "remotePublicKey")
-        var endpoint = firstString(root, "endpoint", "serverEndpoint", "serverAddress", "host")
-        val psk = firstString(root, "presharedKey", "preSharedKey", "preshared")
-        val allowed = firstString(root, "allowedIPs", "allowedIps", "allowed")
-        val address = firstString(root, "address", "clientAddress", "internalAddress", "ipv4", "ipAddress")
-        val dns = firstString(root, "dns", "dnsServers", "nameservers")
-        val portStr = firstString(root, "port", "serverPort")
-        val mtuStr = firstString(root, "mtu")
+        val peerKey = firstKeyString(root, "publicKey", "peerPublicKey", "serverPublicKey", "remotePublicKey")
+            .takeIf { looksLikeWgKey(it) } ?: ""
+        val psk = firstKeyString(root, "presharedKey", "preSharedKey", "preshared")
+            .takeIf { looksLikeWgKey(it) } ?: ""
+        val endpoint = findEndpoint(root)
+        val address = findClientAddress(root)
+        val allowed = firstKeyString(root, "allowedIPs", "allowedIps", "allowed")
+        val dns = firstKeyString(root, "dns", "dnsServers", "nameservers")
+        val mtuStr = firstKeyString(root, "mtu")
 
-        if (endpoint.isNotBlank() && !endpoint.contains(":")) {
-            if (portStr.isNotBlank()) endpoint = "$endpoint:$portStr"
-            else endpoint = "$endpoint:51820"
-        }
-        if (peerKey.isBlank() || endpoint.isBlank()) {
+        if (peerKey.isBlank() || endpoint.first.isBlank()) {
             throw UrbanApiException(
                 "UrbanVPN WireGuard: peer reply has no usable endpoint/key " +
-                    "(key=${peerKey.take(6)}…, endpoint=$endpoint)"
+                    "(key=${peerKey.take(6)}…, endpoint=${endpoint.first}); reply=" +
+                    root.toString().take(200)
             )
         }
-        val host = endpoint.substringBeforeLast(':')
-        val port = endpoint.substringAfterLast(':', "51820").toIntOrNull() ?: 51820
-        val addr = address.substringBefore('/').substringBefore(',').trim()
-        if (addr.isBlank()) {
-            throw UrbanApiException("UrbanVPN WireGuard: peer reply has no client address")
+        if (address.isBlank()) {
+            throw UrbanApiException(
+                "UrbanVPN WireGuard: peer reply has no IPv4 client address; reply=" +
+                    root.toString().take(200)
+            )
         }
         return WireGuardConfig(
             countryIso2 = countryIso2.uppercase(),
@@ -284,13 +282,142 @@ object UrbanApi {
             publicKey = ByteArray(0),
             peerPublicKey = peerKey,
             presharedKey = psk,
-            endpointHost = host,
-            endpointPort = port,
-            address = addr,
+            endpointHost = endpoint.first,
+            endpointPort = endpoint.second,
+            address = address,
             dns = dns.ifBlank { "1.1.1.1" },
             mtu = mtuStr.toIntOrNull()?.takeIf { it in 576..1420 } ?: 1420,
             allowedIps = allowed.ifBlank { "0.0.0.0/0" },
         )
+    }
+
+    /** 32-byte key in base64 = 44 chars ending with '='. Checked without
+     *  android.util.Base64 so the parser stays unit-testable on the JVM. */
+    private fun looksLikeWgKey(s: String): Boolean =
+        s.length == 44 && s.endsWith("=") &&
+            s.all { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
+
+    /** Every string stored directly under one of [keys], in any nesting depth. */
+    internal fun firstKeyString(value: Any?, vararg keys: String): String = keyStrings(value, keys.toSet())
+        .firstOrNull { it.isNotBlank() } ?: ""
+
+    private fun keyStrings(value: Any?, keys: Set<String>, out: MutableList<String> = ArrayList()): MutableList<String> {
+        when (value) {
+            is JSONObject -> {
+                val it = value.keys()
+                while (it.hasNext()) {
+                    val k = it.next()
+                    val v = value.opt(k)
+                    if (k in keys) {
+                        when (v) {
+                            is String -> if (v.isNotBlank()) out.add(v)
+                            is JSONObject -> collectAddressStrings(v, out)
+                            is JSONArray -> for (i in 0 until v.length()) {
+                                (v.opt(i) as? String)?.takeIf { it.isNotBlank() }?.let(out::add)
+                            }
+                        }
+                    }
+                    keyStrings(v, keys, out)
+                }
+            }
+            is JSONArray -> for (i in 0 until value.length()) keyStrings(value.opt(i), keys, out)
+        }
+        return out
+    }
+
+    /** `{"ip":"10.8.0.2"}`, `{"address":"10.8.0.2/32"}` … */
+    private fun collectAddressStrings(obj: JSONObject, out: MutableList<String>) {
+        for (k in listOf("ip", "address", "value", "ipv4", "ipAddress", "host")) {
+            val v = obj.opt(k)
+            if (v is String && v.isNotBlank()) out.add(v)
+            if (v is JSONObject) collectAddressStrings(v, out)
+        }
+        val it = obj.keys()
+        while (it.hasNext()) {
+            val v = obj.opt(it.next())
+            if (v is JSONObject) collectAddressStrings(v, out)
+        }
+    }
+
+    /**
+     * Endpoint may be a `host:port` string, a separate host + port pair, or an
+     * object `{"host": "...", "port": 51820}`. The reply is protobuf-backed, so
+     * all three shapes show up in the wild.
+     */
+    internal fun findEndpoint(root: JSONObject): Pair<String, Int> {
+        val port = firstKeyString(root, "port", "serverPort", "endpointPort")
+            .toIntOrNull()?.takeIf { it in 1..65535 }
+        val raw = keyStrings(
+            root,
+            setOf("endpoint", "serverEndpoint", "serverAddress", "host", "hostname", "serverHost"),
+        ).map { it.trim() }.filter { it.isNotBlank() }
+        for (candidate in raw) {
+            if (candidate.contains('/')) continue
+            val colon = candidate.lastIndexOf(':')
+            if (colon > 0 && candidate.substring(colon + 1).toIntOrNull() != null &&
+                candidate.count { it == ':' } == 1
+            ) {
+                val host = candidate.substring(0, colon).trim('[', ']')
+                val p = candidate.substring(colon + 1).toInt()
+                if (host.isNotBlank()) return host to p
+            }
+        }
+        val host = raw.firstOrNull { c ->
+            c.count { it == ':' } == 0 && (c.contains('.') || c.any { it.isLetter() }) &&
+                c.toIntOrNull() == null
+        }
+        return if (host != null) host to (port ?: 51820) else "" to (port ?: 51820)
+    }
+
+    /**
+     * Client address: prefer a private IPv4 (UrbanVPN assigns RFC1918 space),
+     * whether it arrives as a plain string, a CIDR or `{"ip": ...}`.
+     */
+    internal fun findClientAddress(root: JSONObject): String {
+        val strings = keyStrings(
+            root,
+            setOf(
+                "address", "clientAddress", "internalAddress", "ipv4", "ipv4Address",
+                "ipAddress", "assignedAddress", "ip",
+            ),
+        ) + allStrings(root)
+        val ipv4 = strings.mapNotNull { normalizeIpv4(it) }
+        return ipv4.firstOrNull { isPrivateIpv4(it) }
+            ?: ipv4.firstOrNull()
+            ?: ""
+    }
+
+    private fun allStrings(value: Any?, out: MutableList<String> = ArrayList()): MutableList<String> {
+        when (value) {
+            is JSONObject -> {
+                val it = value.keys()
+                while (it.hasNext()) allStrings(value.opt(it.next()), out)
+            }
+            is JSONArray -> for (i in 0 until value.length()) allStrings(value.opt(i), out)
+            is String -> out.add(value)
+        }
+        return out
+    }
+
+    private fun normalizeIpv4(raw: String): String? {
+        val s = raw.substringBefore('/').substringBefore(',').trim()
+        val parts = s.split('.')
+        if (parts.size != 4) return null
+        for (p in parts) {
+            if (p.isEmpty() || p.any { !it.isDigit() }) return null
+            val n = p.toIntOrNull() ?: return null
+            if (n !in 0..255) return null
+        }
+        return s
+    }
+
+    private fun isPrivateIpv4(ip: String): Boolean {
+        val p = ip.split('.').mapNotNull { it.toIntOrNull() }
+        if (p.size != 4) return false
+        return p[0] == 10 ||
+            (p[0] == 172 && p[1] in 16..31) ||
+            (p[0] == 192 && p[1] == 168) ||
+            (p[0] == 100 && p[1] in 64..127)
     }
 
     /** First non-empty string under any of [keys], searching nested JSON. */

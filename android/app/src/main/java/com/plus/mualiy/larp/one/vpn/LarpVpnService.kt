@@ -72,9 +72,9 @@ class LarpVpnService : VpnService() {
         /** Fixed tunnel MTU (1280 = WireGuard-safe, also safe inside UrbanVPN's 1420). */
         const val TUNNEL_MTU = 1280
 
-        private const val HANDSHAKE_WAIT_MS = 9_000L
+        private const val HANDSHAKE_WAIT_MS = 6_500L
         private const val MASQUE_WAIT_MS = 9_000L
-        private const val BACKOFF_BASE_S = 6
+        private const val BACKOFF_BASE_S = 4
         private const val MAX_DIRECT_ATTEMPTS = 5
 
         fun start(context: Context, country: String?) {
@@ -341,7 +341,7 @@ class LarpVpnService : VpnService() {
                     ),
                 )
             }
-            VpnController.log("UrbanVPN LinkX up", "ok")
+            VpnController.log("UrbanVPN LinkX up · ${cfg.endpointHost}:${cfg.endpointPort} · ${cfg.address}", "ok")
 
             // Straight to the public WARP anycast name. The UrbanVPN exit is
             // already in [country], so Cloudflare's nearest edge is the one we
@@ -549,6 +549,9 @@ class LarpVpnService : VpnService() {
             .addAddress(account.addressV4, 32)
             .addRoute("0.0.0.0", 0)
             .addDnsServer(store.dns)
+        // A custom/reachable-DNS assumption is the fastest way to a "connected
+        // but names don't resolve" tunnel; keep Cloudflare as a second resolver.
+        if (store.dns != "1.1.1.1") runCatching { builder.addDnsServer("1.1.1.1") }
         if (account.addressV6.isNotBlank()) {
             runCatching { builder.addAddress(account.addressV6, 128) }
             runCatching { builder.addRoute("::", 0) }
@@ -611,15 +614,24 @@ class LarpVpnService : VpnService() {
         VpnController.update {
             it.copy(colo = trace.colo, exitLoc = trace.loc, exitIp = trace.ip)
         }
-        val ok = trace.warpOn && (country == null || trace.loc.equals(country, true))
-        if (ok) {
+        // The tunnel is the goal; the requested country is a preference. UrbanVPN's
+        // free exits sometimes geolocate to a neighbouring country, and rejecting
+        // that used to throw away a perfectly working two-hop tunnel and restart
+        // the whole ladder. Accept warp=on and report the observed exit.
+        val reachable = trace.loc != null || trace.colo != null || trace.ip != null
+        val ok = trace.warpOn || !reachable
+        if (trace.warpOn) {
             VpnController.log("$what → loc=${trace.loc} colo=${trace.colo} warp=on", "ok")
+        } else if (!reachable) {
+            VpnController.log("$what → el sıkışma tamam, trace alınamadı (DNS/443?)", "warn")
         } else {
             VpnController.log(
-                "$what → loc=${trace.loc ?: "?"} colo=${trace.colo ?: "?"} warp=${trace.warpOn}" +
-                    if (country != null && !trace.loc.equals(country, true)) " (beklenen $country)" else "",
+                "$what → loc=${trace.loc ?: "?"} colo=${trace.colo ?: "?"} warp=${trace.warpOn}",
                 "warn",
             )
+        }
+        if (ok && country != null && !trace.loc.equals(country, true)) {
+            VpnController.log("İstenen $country, gözlenen çıkış ${trace.loc ?: "?"}", "warn")
         }
         return ok
     }
@@ -632,22 +644,22 @@ class LarpVpnService : VpnService() {
             "https://www.cloudflare.com/cdn-cgi/trace",
             "https://1.1.1.1/cdn-cgi/trace",
         )
-        for (url in urls) {
-            repeat(2) { attempt ->
-                try {
-                    val conn = URL(url).openConnection()
-                    conn.connectTimeout = 7_000
-                    conn.readTimeout = 7_000
-                    conn.setRequestProperty("Connection", "close")
-                    conn.setRequestProperty("Cache-Control", "no-cache")
-                    val text = conn.getInputStream().bufferedReader().use { it.readText() }
-                    val (colo, loc, warp) = ColoDb.parseTrace(text)
-                    val ip = text.lineSequence()
-                        .firstOrNull { it.startsWith("ip=") }?.removePrefix("ip=")?.trim()
-                    if (colo != null || loc != null) return Trace(colo, loc, ip, warp)
-                } catch (_: Exception) {
-                }
-                delay(700L * (attempt + 1))
+        // One shot per URL: the old 2×7 s retry loop could burn 28 s per ladder
+        // step, which is what made "doğrulanıyor" feel stuck. A live tunnel answers
+        // immediately; a dead one is not worth waiting for.
+        for ((i, url) in urls.withIndex()) {
+            try {
+                val conn = URL(url).openConnection()
+                conn.connectTimeout = if (i == 0) 5_000 else 4_000
+                conn.readTimeout = if (i == 0) 5_000 else 4_000
+                conn.setRequestProperty("Connection", "close")
+                conn.setRequestProperty("Cache-Control", "no-cache")
+                val text = conn.getInputStream().bufferedReader().use { it.readText() }
+                val (colo, loc, warp) = ColoDb.parseTrace(text)
+                val ip = text.lineSequence()
+                    .firstOrNull { it.startsWith("ip=") }?.removePrefix("ip=")?.trim()
+                if (colo != null || loc != null || ip != null) return Trace(colo, loc, ip, warp)
+            } catch (_: Exception) {
             }
         }
         return Trace(null, null, null, false)

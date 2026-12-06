@@ -286,8 +286,14 @@ class UrbanInnerTransport(
 
     override fun open() {
         if (!open.compareAndSet(false, true)) return
-        tunnel.onInnerUdp = { srcIp, srcPort, payload ->
-            if (srcIp == dstIp && srcPort == dstPort) onPacket?.invoke(payload)
+        tunnel.onInnerUdp = { _, srcPort, payload ->
+            // WireGuard replies are self-identifying (type 1..4). Anycast
+            // edges may answer from a different address *and* port than the
+            // one we dialled, so filtering by source tuple silently dropped
+            // valid handshake responses. The Urban peer carries only our WARP
+            // traffic, so anything WireGuard-shaped is ours.
+            val looksWireGuard = payload.isNotEmpty() && (payload[0].toInt() and 0xFF) in 1..4
+            if (looksWireGuard || srcPort == dstPort) onPacket?.invoke(payload)
         }
     }
 

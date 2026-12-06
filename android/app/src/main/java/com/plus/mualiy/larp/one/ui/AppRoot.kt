@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -25,6 +24,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -53,7 +53,7 @@ import com.plus.mualiy.larp.one.ui.theme.LocalGlass
 import com.plus.mualiy.larp.one.ui.theme.LocalPalette
 
 /** Bottom padding that clears the floating navigation bar on every screen. */
-val ScreenBottomPadding = 108.dp
+val ScreenBottomPadding = 16.dp
 
 private data class Tab(val title: String, val icon: ImageVector)
 
@@ -70,35 +70,43 @@ fun AppRoot(onConnect: (String?) -> Unit, vm: MainViewModel = viewModel()) {
 
     DeCastOneTheme(mode = ui.themeMode, style = ui.themeStyle) {
         AuroraBackground {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-            ) {
-                Crossfade(targetState = tab, animationSpec = tween(220), label = "tabs") { current ->
-                    when (current) {
-                        0 -> HomeScreen(
-                            vm = vm,
-                            onConnect = onConnect,
-                            onBrowseCountries = { tab = 1 },
-                            onOpenSettings = { tab = 2 },
-                        )
-                        1 -> CountriesScreen(
-                            vm = vm,
-                            onConnect = onConnect,
-                            onConnected = { tab = 0 },
-                        )
-                        else -> SettingsScreen(vm = vm)
+            // Scaffold keeps the floating bar *outside* the content area, so
+            // cards can never sit underneath it (2.2.0 drew the bar on top of
+            // the scrolling list).
+            Scaffold(
+                containerColor = Color.Transparent,
+                bottomBar = {
+                    BottomBar(
+                        selected = tab,
+                        onSelect = { tab = it },
+                        modifier = Modifier
+                            .navigationBarsPadding()
+                            .padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                },
+            ) { inner ->
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(inner)
+                ) {
+                    Crossfade(targetState = tab, animationSpec = tween(220), label = "tabs") { current ->
+                        when (current) {
+                            0 -> HomeScreen(
+                                vm = vm,
+                                onConnect = onConnect,
+                                onBrowseCountries = { tab = 1 },
+                                onOpenSettings = { tab = 2 },
+                            )
+                            1 -> CountriesScreen(
+                                vm = vm,
+                                onConnect = onConnect,
+                                onConnected = { tab = 0 },
+                            )
+                            else -> SettingsScreen(vm = vm)
+                        }
                     }
                 }
-                BottomBar(
-                    selected = tab,
-                    onSelect = { tab = it },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(horizontal = 22.dp, vertical = 10.dp),
-                )
             }
         }
     }
