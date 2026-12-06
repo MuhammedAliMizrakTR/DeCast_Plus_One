@@ -223,7 +223,7 @@ class Engine(
 
     // -- timers -------------------------------------------------------------
 
-    private fun timerLoop() {
+    private suspend fun timerLoop() {
         while (running.get() && scope.isActive) {
             delay(1_000)
             val now = System.currentTimeMillis()

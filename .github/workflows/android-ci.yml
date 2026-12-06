@@ -79,8 +79,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           {
-            echo "### \u274c CI build log tail (run ${{ github.run_id }})"
+            echo "### CI build log tail (run ${{ github.run_id }})"
             echo '```'
+            echo "--- compiler/test errors ---"
+            grep -E "^\s*(e: |FAILED|> Task.*FAILED)" gradle-tests.log gradle-assemble.log 2>/dev/null | head -30 || true
+            echo "--- gradle-tests.log tail ---"
             tail -n 60 gradle-tests.log 2>/dev/null || echo "no gradle-tests.log"
             tail -n 40 gradle-assemble.log 2>/dev/null || true
             echo '```'
