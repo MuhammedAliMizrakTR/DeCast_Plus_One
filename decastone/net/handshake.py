@@ -87,6 +87,12 @@ def _mac2_key(server_static_public: bytes) -> bytes:
     return _blake2s(_blake2s(LABEL_MAC2) + server_static_public)
 
 
+def _keypair_from_private(private_key_b64: str):
+    from decastone.warp.crypto import KeyPair, public_from_private
+
+    return KeyPair(private_key=private_key_b64, public_key=public_from_private(private_key_b64))
+
+
 @dataclass(frozen=True)
 class HandshakeInitiation:
     """A ready-to-send handshake initiation packet plus its session fields."""
@@ -106,12 +112,16 @@ def build_initiation(
     sender_index: int | None = None,
     server_static_public: str = WARP_SERVER_PUBLIC_KEY,
     now: float | None = None,
+    ephemeral_private: str | None = None,
 ) -> HandshakeInitiation:
-    """Build a valid 148-byte WireGuard handshake initiation packet."""
+    """Build a valid 148-byte WireGuard handshake initiation packet.
+
+    ``ephemeral_private`` is injectable for deterministic test vectors.
+    """
     s_r = decode_key(server_static_public)
     s_l = decode_key(public_from_private(local_private_key))
 
-    eph = generate_keypair()
+    eph = generate_keypair() if ephemeral_private is None else _keypair_from_private(ephemeral_private)
     e_pub = decode_key(eph.public_key)
 
     if sender_index is None:
