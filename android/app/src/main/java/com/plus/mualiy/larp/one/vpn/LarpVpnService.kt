@@ -644,22 +644,22 @@ class LarpVpnService : VpnService() {
             "https://www.cloudflare.com/cdn-cgi/trace",
             "https://1.1.1.1/cdn-cgi/trace",
         )
-        for (url in urls) {
-            repeat(2) { attempt ->
-                try {
-                    val conn = URL(url).openConnection()
-                    conn.connectTimeout = 7_000
-                    conn.readTimeout = 7_000
-                    conn.setRequestProperty("Connection", "close")
-                    conn.setRequestProperty("Cache-Control", "no-cache")
-                    val text = conn.getInputStream().bufferedReader().use { it.readText() }
-                    val (colo, loc, warp) = ColoDb.parseTrace(text)
-                    val ip = text.lineSequence()
-                        .firstOrNull { it.startsWith("ip=") }?.removePrefix("ip=")?.trim()
-                    if (colo != null || loc != null) return Trace(colo, loc, ip, warp)
-                } catch (_: Exception) {
-                }
-                delay(700L * (attempt + 1))
+        // One shot per URL: the old 2×7 s retry loop could burn 28 s per ladder
+        // step, which is what made "doğrulanıyor" feel stuck. A live tunnel answers
+        // immediately; a dead one is not worth waiting for.
+        for ((i, url) in urls.withIndex()) {
+            try {
+                val conn = URL(url).openConnection()
+                conn.connectTimeout = if (i == 0) 5_000 else 4_000
+                conn.readTimeout = if (i == 0) 5_000 else 4_000
+                conn.setRequestProperty("Connection", "close")
+                conn.setRequestProperty("Cache-Control", "no-cache")
+                val text = conn.getInputStream().bufferedReader().use { it.readText() }
+                val (colo, loc, warp) = ColoDb.parseTrace(text)
+                val ip = text.lineSequence()
+                    .firstOrNull { it.startsWith("ip=") }?.removePrefix("ip=")?.trim()
+                if (colo != null || loc != null || ip != null) return Trace(colo, loc, ip, warp)
+            } catch (_: Exception) {
             }
         }
         return Trace(null, null, null, false)
