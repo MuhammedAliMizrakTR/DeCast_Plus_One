@@ -1,6 +1,6 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
+    // AGP 9.0+ has built-in Kotlin: do NOT apply org.jetbrains.kotlin.android
     alias(libs.plugins.kotlin.compose)
 }
 
