@@ -60,6 +60,9 @@ class Engine(
         const val REJECT_AFTER_MS = 180_000L
         const val REKEY_AFTER_MESSAGES = (1L shl 31) // IETF-nonce safe margin
         const val MAX_HANDSHAKE_ATTEMPTS = 8
+
+        /** Tunnel MTU is fixed at 1280 — the WireGuard-safe MTU (WG adds 60B overhead). */
+        const val TUNNEL_MTU = 1280
     }
 
     @Volatile var state: State = State.Handshaking
@@ -110,6 +113,23 @@ class Engine(
         runCatching { tunIn?.close() }
         runCatching { tunOut?.close() }
         socket = null
+    }
+
+    /**
+     * Suspend until the handshake completes (State.Connected) or the attempt
+     * definitively fails/times out. Dynamic success mode uses this instead of
+     * fire-and-forget probing.
+     */
+    suspend fun waitConnected(timeoutMs: Long = 10_000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            when (state) {
+                is State.Connected -> return true
+                is State.Error, is State.Stopped -> return false
+                else -> kotlinx.coroutines.delay(150)
+            }
+        }
+        return false
     }
 
     // -- handshake ----------------------------------------------------------

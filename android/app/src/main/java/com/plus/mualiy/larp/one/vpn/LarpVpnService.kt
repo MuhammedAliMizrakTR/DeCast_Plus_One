@@ -13,6 +13,8 @@ import androidx.core.app.NotificationCompat
 import com.plus.mualiy.larp.one.MainActivity
 import com.plus.mualiy.larp.one.R
 import com.plus.mualiy.larp.one.core.crypto.Crypto
+import com.plus.mualiy.larp.one.core.masque.MasqueClient
+import com.plus.mualiy.larp.one.core.masque.MasqueEngine
 import com.plus.mualiy.larp.one.core.net.ColoDb
 import com.plus.mualiy.larp.one.core.net.EndpointScanner
 import com.plus.mualiy.larp.one.core.net.Endpoints
@@ -24,14 +26,17 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.net.InetSocketAddress
 import java.net.URL
 
 /**
- * Full VPN service: owns the TUN interface, runs the userspace WireGuard
- * engine against the WARP anycast edge and executes the rank→verify→learn
- * country-selection loop until /cdn-cgi/trace confirms the target country.
+ * Full VPN service with **dynamic success mode**: rank → verify → learn, and
+ * when a round fails it keeps retrying with backoff and automatically falls
+ * back from WireGuard UDP to MASQUE (CONNECT-IP over TCP 443) — whichever
+ * transport first verifies the target exit wins and stays monitored.
  */
 class LarpVpnService : VpnService() {
 
@@ -41,6 +46,13 @@ class LarpVpnService : VpnService() {
         const val EXTRA_COUNTRY = "country"
         private const val CHANNEL_ID = "larp_vpn"
         private const val NOTIF_ID = 1
+
+        /** Fixed tunnel MTU (1280 = WireGuard-safe). */
+        const val TUNNEL_MTU = 1280
+
+        private const val ATTEMPTS_PER_ROUND = 6
+        private const val HANDSHAKE_WAIT_MS = 9_000L
+        private const val BACKOFF_BASE_S = 8
 
         fun start(context: Context, country: String?) {
             val intent = Intent(context, LarpVpnService::class.java).setAction(ACTION_CONNECT)
@@ -59,6 +71,8 @@ class LarpVpnService : VpnService() {
     private lateinit var store: AccountStore
     private var tun: ParcelFileDescriptor? = null
     private var engine: Engine? = null
+    private var masqueEngine: MasqueEngine? = null
+    @Volatile private var running = true
 
     override fun onCreate() {
         super.onCreate()
@@ -69,6 +83,7 @@ class LarpVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_DISCONNECT -> {
+                running = false
                 teardown("Disconnected")
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -76,129 +91,210 @@ class LarpVpnService : VpnService() {
             }
             ACTION_CONNECT -> {
                 val country = intent.getStringExtra(EXTRA_COUNTRY) ?: store.targetCountry
+                running = true
                 startForeground(NOTIF_ID, notification(getString(R.string.notif_connecting)))
-                scope.launch { connect(country) }
+                scope.launch { dynamicConnectLoop(country) }
             }
         }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        running = false
         teardown(null)
         scope.cancel()
         super.onDestroy()
     }
 
     override fun onRevoke() {
+        running = false
         teardown("VPN permission revoked")
         stopSelf()
         super.onRevoke()
     }
 
-    // -- connect pipeline ---------------------------------------------------
+    // -- dynamic success mode ----------------------------------------------
 
-    private suspend fun connect(country: String?) {
-        try {
-            VpnController.update { it.copy(status = VpnController.Status.CONNECTING, country = country, message = null) }
-
-            // 1. Ensure a WARP identity exists.
-            val account = store.loadAccount() ?: run {
-                val reg = WarpApi.register()
-                store.saveAccount(reg)
-                store.loadAccount()!!
+    private suspend fun dynamicConnectLoop(country: String?) {
+        var round = 0
+        while (scope.isActive && running) {
+            round++
+            val ok = try {
+                attemptRound(country, round)
+            } catch (e: Exception) {
+                VpnController.update { it.copy(message = e.message) }
+                false
             }
-
-            // 2. Rank candidates for the target country.
-            val candidates = Endpoints.smartCandidates(
-                perPrefix = 8,
-                ports = Endpoints.DEFAULT_PORTS,
-                includeV6 = store.includeV6,
-                includeExperimental = store.includeExperimental,
-            )
-            val scan = if (country != null) {
-                VpnController.update { it.copy(message = "Scanning endpoints…") }
-                val results = EndpointScanner.scan(
-                    candidates, account.keys(), timeoutMs = 1_500,
-                )
-                store.mergeScanResults(
-                    results.map {
-                        AccountStore.EndpointScannerResult(
-                            it.candidate.label, it.alive, it.rttMs, it.replyKind
+            if (ok) {
+                monitorUntilDead(country)
+                if (!running) return
+                VpnController.update {
+                    it.copy(status = VpnController.Status.RETRYING, message = "Tunnel lost — reconnecting…", round = round)
+                }
+            } else if (running) {
+                val wait = (BACKOFF_BASE_S * round).coerceAtMost(60)
+                for (s in wait downTo 1) {
+                    if (!running || !scope.isActive) return
+                    VpnController.update {
+                        it.copy(
+                            status = VpnController.Status.RETRYING,
+                            message = "Round $round failed — retrying in ${s}s",
+                            round = round,
                         )
                     }
-                )
-                results
-            } else emptyList()
-
-            val ranked = if (country != null) {
-                Selector.rank(country.uppercase(), store, freshScan = scan, untested = candidates)
-            } else {
-                Selector.rank("??", store, freshScan = scan, untested = candidates).ifEmpty {
-                    listOf(Selector.RankedCandidate(candidates.first(), 1.0, "default", null, null, null))
+                    delay(1_000)
                 }
             }
+        }
+    }
 
-            // 3. Verify loop: tunnel up → /cdn-cgi/trace → loc == target?
-            val maxAttempts = 8
-            var verified: Triple<String, String?, String?>? = null // endpoint, colo, loc
-            val base = ranked.ifEmpty { listOf(Selector.RankedCandidate(candidates.first(), 1.0, "fallback", null, null, null)) }
-            for ((i, cand) in base.take(maxAttempts).withIndex()) {
+    /** One full round: scan → WireGuard attempts → MASQUE fallback. */
+    private suspend fun attemptRound(country: String?, round: Int): Boolean {
+        VpnController.update {
+            it.copy(
+                status = VpnController.Status.CONNECTING,
+                country = country,
+                round = round,
+                attempt = 0,
+                maxAttempts = ATTEMPTS_PER_ROUND,
+                message = null,
+                phase = "Preparing WARP identity…",
+            )
+        }
+
+        // 0. WARP identity (register if needed).
+        val account = store.loadAccount() ?: run {
+            val reg = WarpApi.register()
+            store.saveAccount(reg)
+            store.loadAccount()!!
+        }
+
+        // 1. Scan (protected sockets) + rank candidates.
+        val candidates = Endpoints.smartCandidates(
+            perPrefix = 8,
+            ports = Endpoints.DEFAULT_PORTS,
+            includeV6 = store.includeV6,
+            includeExperimental = store.includeExperimental,
+        )
+        val scan = if (country != null) {
+            VpnController.update { it.copy(phase = "Scanning WARP endpoints…") }
+            EndpointScanner.scan(candidates, account.keys(), protector = this).also { results ->
+                store.mergeScanResults(
+                    results.map {
+                        AccountStore.EndpointScannerResult(it.candidate.label, it.alive, it.rttMs, it.replyKind)
+                    }
+                )
+            }
+        } else emptyList()
+
+        val ranked = if (country != null) {
+            Selector.rank(country.uppercase(), store, freshScan = scan, untested = candidates)
+        } else {
+            Selector.rank("??", store, freshScan = scan, untested = candidates)
+        }
+        val base = ranked.ifEmpty {
+            candidates.take(ATTEMPTS_PER_ROUND).map {
+                Selector.RankedCandidate(it, 1.0, "fallback", null, null, null)
+            }
+        }
+
+        // 2. WireGuard attempts (skip if transport forced to masque).
+        if (store.transportMode != VpnController.Transport.MASQUE.id) {
+            for ((i, cand) in base.take(ATTEMPTS_PER_ROUND).withIndex()) {
+                if (!running) return false
                 VpnController.update {
                     it.copy(
                         status = VpnController.Status.VERIFYING,
                         endpoint = cand.endpoint.label,
+                        transport = VpnController.Transport.WIREGUARD.id,
                         attempt = i + 1,
-                        maxAttempts = maxAttempts,
-                        message = "Verifying ${cand.endpoint.label}…",
+                        phase = "WireGuard · ${cand.endpoint.label}",
+                        message = "Handshaking…",
                     )
                 }
-                startTunnel(account, cand.endpoint)
-                val (colo, loc, warpOn) = probeTrace()
-                store.mergeTrace(cand.endpoint.label, colo, loc, warpOn)
-
-                val ok = country == null || (loc != null && loc.equals(country, true) && warpOn)
-                if (ok) {
-                    verified = Triple(cand.endpoint.label, colo, loc)
-                    break
+                try {
+                    startWgTunnel(account, cand.endpoint)
+                    val up = engine?.waitConnected(HANDSHAKE_WAIT_MS) ?: false
+                    if (up) {
+                        val (colo, loc, warpOn) = probeTrace()
+                        store.mergeTrace(cand.endpoint.label, colo, loc, warpOn)
+                        if (matches(country, loc, warpOn)) {
+                            connected(VpnController.Transport.WIREGUARD, cand.endpoint.label, colo, loc, country)
+                            return true
+                        }
+                    }
+                } catch (_: Exception) {
                 }
                 teardownTunnelOnly()
             }
+        }
 
-            if (verified == null) {
-                fail("Could not reach ${country ?: "any exit"} in $maxAttempts attempts")
-                return
-            }
-
-            // 4. Final tunnel on the verified endpoint.
-            val endpointLabel = verified.first
-            val endpoint = Selector.candidateOf(endpointLabel)
-            startTunnel(account, endpoint)
-            val now = System.currentTimeMillis()
+        // 3. MASQUE over TCP 443 fallback (skip if transport forced to wireguard).
+        if (store.transportMode != VpnController.Transport.WIREGUARD.id) {
+            if (!running) return false
             VpnController.update {
                 it.copy(
-                    status = VpnController.Status.CONNECTED,
-                    endpoint = endpointLabel,
-                    colo = verified.second,
-                    exitLoc = verified.third ?: country,
-                    connectedAt = now,
-                    message = null,
+                    status = VpnController.Status.VERIFYING,
+                    endpoint = "engage.cloudflareclient.com:443",
+                    transport = VpnController.Transport.MASQUE.id,
+                    attempt = ATTEMPTS_PER_ROUND,
+                    phase = "MASQUE · TCP 443",
+                    message = "Connecting CONNECT-IP tunnel…",
                 )
             }
-            store.targetCountry = country
-            startForeground(NOTIF_ID, notification(getString(R.string.notif_connected, VpnController.state.value.countryLabel)))
-            startStatsLoop()
-        } catch (e: Exception) {
-            fail(e.message ?: "connection failed")
+            try {
+                startMasqueTunnel(account)
+                val (colo, loc, warpOn) = probeTrace()
+                if (matches(country, loc, warpOn)) {
+                    connected(VpnController.Transport.MASQUE, "engage.cloudflareclient.com:443", colo, loc, country)
+                    return true
+                }
+            } catch (_: Exception) {
+            }
+            teardownTunnelOnly()
+        }
+        return false
+    }
+
+    private fun matches(country: String?, loc: String?, warpOn: Boolean): Boolean =
+        when {
+            !warpOn -> false
+            country == null -> true
+            else -> loc != null && loc.equals(country, true)
+        }
+
+    private suspend fun monitorUntilDead(country: String?) {
+        while (scope.isActive && running) {
+            delay(5_000)
+            val dead = when {
+                masqueEngine != null -> masqueEngine?.isAlive() != true
+                engine != null -> engine?.state is Engine.State.Error || engine?.state is Engine.State.Stopped
+                else -> true
+            }
+            if (dead) return
+            val e = engine
+            if (e != null) {
+                VpnController.update {
+                    it.copy(txBytes = e.stats.txBytes.get(), rxBytes = e.stats.rxBytes.get())
+                }
+            }
+            val m = masqueEngine
+            if (m != null) {
+                VpnController.update {
+                    it.copy(txBytes = m.stats.txBytes.get(), rxBytes = m.stats.rxBytes.get())
+                }
+            }
         }
     }
 
     private fun AccountStore.Account.keys() = Crypto.keyPairFromPrivate(privateKey)
 
-    private fun startTunnel(account: AccountStore.Account, endpoint: Endpoints.Candidate) {
-        teardownTunnelOnly()
+    // -- tunnels ------------------------------------------------------------
+
+    private fun establishTun(account: AccountStore.Account) {
         val builder = Builder()
             .setSession("DeCast One")
-            .setMtu(store.mtu)
+            .setMtu(TUNNEL_MTU) // fixed 1280
             .addAddress(account.addressV4, 32)
             .addRoute("0.0.0.0", 0)
             .addDnsServer(store.dns)
@@ -208,7 +304,11 @@ class LarpVpnService : VpnService() {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
         tun = builder.establish() ?: throw IllegalStateException("VpnService builder failed")
+    }
 
+    private fun startWgTunnel(account: AccountStore.Account, endpoint: Endpoints.Candidate) {
+        teardownTunnelOnly()
+        establishTun(account)
         engine = Engine(
             config = Engine.Config(
                 localKeys = account.keys(),
@@ -217,36 +317,61 @@ class LarpVpnService : VpnService() {
                     java.net.InetAddress.getByName(endpoint.ip), endpoint.port
                 ),
                 keepaliveSeconds = store.keepalive,
-                mtu = store.mtu,
+                mtu = TUNNEL_MTU,
             ),
             service = this,
             scope = scope,
         ).also { it.start(tun!!.fileDescriptor) }
     }
 
-    /** Fetch /cdn-cgi/trace *through* the tunnel (the only ground truth). */
-    private suspend fun probeTrace(): Triple<String?, String?, Boolean> {
-        return try {
-            val text = URL("https://www.cloudflare.com/cdn-cgi/trace")
-                .openConnection().apply { connectTimeout = 8_000; readTimeout = 8_000 }
-                .getInputStream().bufferedReader().readText()
-            val (colo, loc, warp) = ColoDb.parseTrace(text)
-            Triple(colo, loc, warp)
-        } catch (_: Exception) {
-            Triple(null, null, false)
+    private fun startMasqueTunnel(account: AccountStore.Account) {
+        teardownTunnelOnly()
+        val client = MasqueClient(authToken = account.token, protector = this)
+        client.connect()
+        establishTun(account)
+        masqueEngine = MasqueEngine(client, this, scope, store.keepalive).also {
+            it.start(tun!!.fileDescriptor)
         }
     }
 
-    private fun startStatsLoop() {
-        scope.launch {
-            while (true) {
-                kotlinx.coroutines.delay(2_000)
-                val e = engine ?: break
-                VpnController.update {
-                    it.copy(txBytes = e.stats.txBytes.get(), rxBytes = e.stats.rxBytes.get())
-                }
+    /** Fetch /cdn-cgi/trace *through* the tunnel — the only exit ground truth. */
+    private suspend fun probeTrace(): Triple<String?, String?, Boolean> {
+        repeat(3) { attempt ->
+            try {
+                val text = URL("https://www.cloudflare.com/cdn-cgi/trace")
+                    .openConnection().apply { connectTimeout = 8_000; readTimeout = 8_000 }
+                    .getInputStream().bufferedReader().readText()
+                val (colo, loc, warp) = ColoDb.parseTrace(text)
+                if (colo != null || loc != null) return Triple(colo, loc, warp)
+            } catch (_: Exception) {
             }
+            delay(1_000L * (attempt + 1))
         }
+        return Triple(null, null, false)
+    }
+
+    private fun connected(
+        transport: VpnController.Transport,
+        endpointLabel: String,
+        colo: String?,
+        loc: String?,
+        country: String?,
+    ) {
+        val now = System.currentTimeMillis()
+        VpnController.update {
+            it.copy(
+                status = VpnController.Status.CONNECTED,
+                endpoint = endpointLabel,
+                transport = transport.id,
+                colo = colo,
+                exitLoc = loc ?: country,
+                connectedAt = now,
+                message = null,
+                phase = null,
+            )
+        }
+        store.targetCountry = country
+        startForeground(NOTIF_ID, notification(getString(R.string.notif_connected, VpnController.state.value.countryLabel)))
     }
 
     private fun fail(message: String) {
@@ -257,6 +382,7 @@ class LarpVpnService : VpnService() {
 
     private fun teardownTunnelOnly() {
         engine?.stop(); engine = null
+        masqueEngine?.stop(); masqueEngine = null
         tun?.close(); tun = null
     }
 

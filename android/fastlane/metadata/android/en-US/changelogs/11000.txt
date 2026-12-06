@@ -1,0 +1,8 @@
+DeCast One 1.1.0 — hotfix
+
+- New MIUI/HyperOS interface theme (solid cards, large titles, dock navigation)
+- Dynamic success mode: continuous retry with backoff, automatic transport fallback
+- MASQUE (CONNECT-IP) over TCP 443 support for networks that interfere with UDP
+- Egress fixes: protected scan sockets, handshake wait before verify, trace retries
+- MTU fixed at 1280 (WireGuard-safe)
+- Release 1.0.0 moved to prerelease
