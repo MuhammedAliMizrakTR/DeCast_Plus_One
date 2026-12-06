@@ -314,7 +314,7 @@ fun SettingsScreen(vm: MainViewModel) {
                             modifier = Modifier.width(18.dp),
                         )
                         Text(
-                            "  DeCast One 2.2.0",
+                            "  DeCast One 2.2.1",
                             color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,

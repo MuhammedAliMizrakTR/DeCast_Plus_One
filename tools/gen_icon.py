@@ -283,6 +283,13 @@ def main() -> None:
     save(master, os.path.join(ART, "icon-1024.png"))
     save(master.resize((512, 512), Image.LANCZOS), os.path.join(ART, "icon-512.png"))
 
+    # In-app header mark. MUST be a raster drawable: @mipmap/ic_launcher is an
+    # <adaptive-icon> XML on API 26+, which painterResource cannot decode.
+    save(
+        master.resize((384, 384), Image.LANCZOS),
+        os.path.join(RES, "drawable-nodpi", "ic_mark.png"),
+    )
+
     densities = {
         "mdpi": 48,
         "hdpi": 72,

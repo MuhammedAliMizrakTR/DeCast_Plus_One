@@ -1,0 +1,4 @@
+2.2.1 — açılış çökmesi düzeltmesi.
+
+• Uygulama açılırken oluşan "Only VectorDrawables and rasterized asset types are supported" hatası giderildi. Başlıktaki simge artık @mipmap/ic_launcher (API 26+ için adaptive-icon XML) yerine raster drawable'dan (ic_mark.png) okunuyor.
+• Simge üreteci artık bu raster kopyayı da üretiyor; CI, kodda R.mipmap kullanımını yakalayıp derlemeyi durduruyor.

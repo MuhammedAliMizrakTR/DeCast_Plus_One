@@ -14,10 +14,10 @@ permissions:
 
 env:
   # Fallbacks only — the "Resolve version" step overrides these from Gradle.
-  VERSION_NAME: "2.2.0"
-  VERSION_CODE: "22000"
-  APP_NAME: "DeCastOne-2.2.0-release.apk"
-  RELEASE_TAG: "android-v2.2.0"
+  VERSION_NAME: "2.2.1"
+  VERSION_CODE: "22001"
+  APP_NAME: "DeCastOne-2.2.1-release.apk"
+  RELEASE_TAG: "android-v2.2.1"
 
 jobs:
   android:
@@ -34,6 +34,16 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
+
+      - name: Guard against adaptive-icon decoding
+        run: |
+          # @mipmap/ic_launcher is an <adaptive-icon> XML on API 26+; calling
+          # painterResource on it throws IllegalArgumentException and kills the
+          # app in onMeasure. In-app artwork must be a raster/vector drawable.
+          if grep -rn "R\.mipmap\." android/app/src/main/java; then
+            echo "Use a drawable (e.g. R.drawable.ic_mark) instead of R.mipmap for in-app images"
+            exit 1
+          fi
 
       - name: Resolve version from Gradle
         run: |
@@ -127,6 +137,12 @@ jobs:
             kullanıcı girişi, stratejide yalnız sabit seçenekler.
           - Uygulama simgesi yeniden çizildi (geçit halkası + cam çekirdek + şimşek),
             tüm yoğunluklar ve adaptif/monokrom katmanlar dahil.
+
+          ### 2.2.1 düzeltmesi
+          - Açılışta oluşan "Only VectorDrawables and rasterized asset types are supported"
+            çökmesi giderildi: başlıktaki simge artık adaptive-icon XML yerine raster
+            drawable'dan (ic_mark.png) okunuyor. CI bu hatayı tekrar yakalamak için
+            kodda R.mipmap kullanımını reddediyor.
 
           ### Not
           UrbanVPN altyapısı trafik/istatistik verisi toplayabilir (vendor gizlilik politikası).
