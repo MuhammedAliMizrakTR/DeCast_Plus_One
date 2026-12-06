@@ -83,10 +83,29 @@ jobs:
             echo '```'
             echo "--- compiler/test errors ---"
             grep -E "^\s*(e: |FAILED|> Task.*FAILED)" gradle-tests.log gradle-assemble.log 2>/dev/null | head -30 || true
-            echo "--- gradle-tests.log tail ---"
-            tail -n 60 gradle-tests.log 2>/dev/null || echo "no gradle-tests.log"
-            tail -n 40 gradle-assemble.log 2>/dev/null || true
             echo '```'
+            echo "### Unit test failures"
+            python3 - <<'PY' || true
+          import glob, xml.etree.ElementTree as ET
+          for f in glob.glob('app/build/test-results/testDebugUnitTest/*.xml'):
+              try:
+                  root = ET.parse(f).getroot()
+              except Exception:
+                  continue
+              for tc in root.iter('testcase'):
+                  for fail in list(tc.iter('failure')) + list(tc.iter('error')):
+                      print(f"#### {tc.get('classname')}.{tc.get('name')}")
+                      print('```')
+                      print((fail.get('message') or '')[:400])
+                      print((fail.text or '')[:1200])
+                      print('```')
+          PY
+            echo "<details><summary>gradle-tests.log tail</summary>"
+            echo '```'
+            tail -n 40 gradle-tests.log 2>/dev/null || echo "no gradle-tests.log"
+            tail -n 30 gradle-assemble.log 2>/dev/null || true
+            echo '```'
+            echo "</details>"
           } > /tmp/ci-comment.md
           gh pr comment ${{ github.event.pull_request.number }} --body-file /tmp/ci-comment.md
 
