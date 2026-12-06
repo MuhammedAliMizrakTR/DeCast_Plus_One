@@ -82,7 +82,7 @@ jobs:
           else
             gh release create android-v1.1.0 \
               --target "$GITHUB_SHA" \
-              --title "DeCast One Android v1.0.0" \
+              --title "DeCast One Android v1.1.0 (hotfix)" \
               --notes "$NOTES" \
               DeCastOne-1.1.0-release.apk
           fi
