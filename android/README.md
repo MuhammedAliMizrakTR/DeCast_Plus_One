@@ -57,20 +57,25 @@ cd android
 ./gradlew :app:testDebugUnitTest # birim testleri (vektörler + loopback)
 ```
 
-Gereksinimler: JDK 17, Android SDK (compileSdk 37), NDK gerekmez.
+Gereksinimler: JDK 21, Android SDK (compileSdk 37.1; AGP 9.5.2 + Gradle 9.6.0), NDK gerekmez.
 
 ## 1.0 Release Runbook
 
+Release süreci **CI tarafından otomatik** yürütülür (`.github/workflows/android-ci.yml`):
+
 ```bash
-# 1. Sürüm zaten sabit: versionName 1.0.0, versionCode 10000
-# 2. İmzalı AAB (Play) / APK (F-Droid, GitHub Releases):
-./gradlew :app:bundleRelease :app:assembleRelease
-# 3. Fastlane metadata hazır: fastlane/metadata/android/en-US/
-# 4. GitHub release:
-gh release create android-v1.0.0 app/build/outputs/bundle/release/*.aab \
-    app/build/outputs/apk/release/*.apk \
-    --title "DeCast One Android 1.0.0" --notes-file fastlane/metadata/android/en-US/changelogs/10000.txt
+# 1. Sürüm sabit: versionName 1.0.0, versionCode 10000
+# 2. CI (main'e push veya manuel dispatch):
+#    - birim testleri (protokol vektörleri + loopback oturumu)
+#    - ephemeral keystore ile imzalı release APK (DeCastOne-1.0.0-release.apk)
+#    - apksigner verify (imza doğrulama)
+#    - GitHub Release "android-v1.0.0" → APK asset olarak yüklenir
+# 3. Manuel (yalnızca yerel derleme/Play için):
+./gradlew :app:bundleRelease :app:assembleRelease   # KEYSTORE_FILE ortam değişkeni ile imzalı
+# 4. Fastlane metadata hazır: fastlane/metadata/android/en-US/
 ```
+
+Release APK: <https://github.com/MuhammedAliMizrakTR/DeCast_Plus_One/releases/tag/android-v1.0.0>
 
 ## Yasal not
 
