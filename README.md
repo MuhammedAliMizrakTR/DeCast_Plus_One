@@ -38,7 +38,7 @@ sudo wg-quick up ~/.decastone/decastone.conf
 decastone dashboard                 # Mualiy Labs web konsolu
 ```
 
-## 📱 Android Uygulaması — v2.2.1 (`com.plus.mualiy.larp.one`)
+## 📱 Android Uygulaması — v2.2.2 (`com.plus.mualiy.larp.one`)
 
 Tam donanımlı Android istemcisi: **LiquidGlass** (varsayılan) · Material 3 ·
 MiuiX temaları, **tam VPN servisi** (VpnService + kullanıcı uzayı WireGuard
@@ -69,6 +69,7 @@ cd android && ./gradlew :app:assembleDebug && ./gradlew :app:testDebugUnitTest
   rota zinciri küçük ekranlarda da taşmaz; strateji/KeepAlive/DNS dropdown.
 - 🔐 Noise_IKpsk2 motoru — Python referansıyla **bayt-bayt altın vektörlerle** çapraz doğrulandı
 - 🩹 2.2.1: açılış çökmesi (adaptive-icon decode) giderildi; başlık simgesi raster `ic_mark.png`
+- 🩹 2.2.2: büyük yazı ölçeğinde responsive düzeltmeler, alt bar taşması, LinkX yanıt ayrıştırma, ülke doğrulama toleransı
 - 📦 2.2 release runbook, sabit imza anahtarı + fastlane metadata: [android/README.md](android/README.md)
 
 ## 🇬🇧 English — What Is This?
@@ -200,4 +201,4 @@ araştırma için yayınlanmıştır.
 
 ---
 
-**Mualiy Labs V3** · internet özgürlüğü için · Apache-2.0 · Android v2.2.1
+**Mualiy Labs V3** · internet özgürlüğü için · Apache-2.0 · Android v2.2.2

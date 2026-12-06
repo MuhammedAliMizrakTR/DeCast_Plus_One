@@ -56,6 +56,6 @@
     <string name="settings_keepalive">Persistent keepalive (s)</string>
     <string name="settings_experimental">Experimental prefixes</string>
     <string name="settings_ipv6">IPv6 endpoints</string>
-    <string name="settings_about">DeCast One 2.2.1 — Mualiy Labs V3</string>
+    <string name="settings_about">DeCast One 2.2.2 — Mualiy Labs V3</string>
     <string name="settings_wipe">Erase account &amp; cache</string>
 </resources>

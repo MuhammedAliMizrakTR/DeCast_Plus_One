@@ -329,17 +329,17 @@ private fun glassOf(style: ThemeStyle, dark: Boolean): GlassTokens = when {
     )
     dark -> GlassTokens(
         enabled = true, dark = true,
-        fillTop = Color.White.copy(alpha = 0.13f),
-        fillBottom = Color.White.copy(alpha = 0.05f),
-        borderTop = Color.White.copy(alpha = 0.45f),
-        borderBottom = Color.White.copy(alpha = 0.08f),
-        sheen = Color.White.copy(alpha = 0.07f),
-        navFill = Color(0xFF0B1626).copy(alpha = 0.72f),
+        fillTop = Color.White.copy(alpha = 0.085f),
+        fillBottom = Color.White.copy(alpha = 0.025f),
+        borderTop = Color.White.copy(alpha = 0.50f),
+        borderBottom = Color.White.copy(alpha = 0.06f),
+        sheen = Color.White.copy(alpha = 0.05f),
+        navFill = Color(0xFF0B1626).copy(alpha = 0.80f),
     )
     else -> GlassTokens(
         enabled = true, dark = false,
-        fillTop = Color.White.copy(alpha = 0.78f),
-        fillBottom = Color.White.copy(alpha = 0.46f),
+        fillTop = Color.White.copy(alpha = 0.66f),
+        fillBottom = Color.White.copy(alpha = 0.40f),
         borderTop = Color.White.copy(alpha = 0.95f),
         borderBottom = Color.White.copy(alpha = 0.35f),
         sheen = Color.White.copy(alpha = 0.30f),

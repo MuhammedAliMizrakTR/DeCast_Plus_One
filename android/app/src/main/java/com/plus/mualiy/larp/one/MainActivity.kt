@@ -10,6 +10,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.core.content.ContextCompat
 import com.plus.mualiy.larp.one.ui.AppRoot
 import com.plus.mualiy.larp.one.vpn.LarpVpnService
@@ -41,7 +44,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            AppRoot(onConnect = ::requestVpnAndConnect)
+            // OEM "huge font" settings (up to 2x) blew up the hero orb and the
+            // live-traffic card in 2.2.0. The UI is laid out for a readable
+            // 1.0–1.2x range; dp sizes stay untouched, only glyph scaling is
+            // capped. Everything remains scrollable and accessible.
+            val base = LocalDensity.current
+            val capped = Density(base.density, base.fontScale.coerceAtMost(1.15f))
+            CompositionLocalProvider(LocalDensity provides capped) {
+                AppRoot(onConnect = ::requestVpnAndConnect)
+            }
         }
         requestNotificationsIfNeeded()
     }

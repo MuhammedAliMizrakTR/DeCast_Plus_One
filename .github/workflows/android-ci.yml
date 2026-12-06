@@ -14,10 +14,10 @@ permissions:
 
 env:
   # Fallbacks only — the "Resolve version" step overrides these from Gradle.
-  VERSION_NAME: "2.2.1"
-  VERSION_CODE: "22001"
-  APP_NAME: "DeCastOne-2.2.1-release.apk"
-  RELEASE_TAG: "android-v2.2.1"
+  VERSION_NAME: "2.2.2"
+  VERSION_CODE: "22002"
+  APP_NAME: "DeCastOne-2.2.2-release.apk"
+  RELEASE_TAG: "android-v2.2.2"
 
 jobs:
   android:
@@ -143,6 +143,23 @@ jobs:
             çökmesi giderildi: başlıktaki simge artık adaptive-icon XML yerine raster
             drawable'dan (ic_mark.png) okunuyor. CI bu hatayı tekrar yakalamak için
             kodda R.mipmap kullanımını reddediyor.
+
+          ### 2.2.2 düzeltmeleri
+          - Büyük sistem yazı tipi ölçeğinde (2x'e kadar) taşan arayüz düzeltildi:
+            yazı ölçeği 1.15x ile sınırlandı, uzun durum metinleri orbun dışına alındı,
+            alt bar artık Scaffold içinde ve kartların üstüne binmiyor.
+          - Cam kartlar sadeleştirildi (içeride hayalet dikdörtgen oluşturan parlama
+            katmanı kaldırıldı, kenar çizgisi belirginleştirildi).
+          - UrbanVPN LinkX peer yanıtı artık protobuf tarzı iç içe şemaları da çözüyor
+            (endpoint/address nesneleri, `ip` alanı, özel/istisna IPv4 seçimi). Ayrıştırma
+            hatasında yanıtın ilk 200 karakteri loglanıyor.
+          - LinkX tünelinde WARP yanıtları yalnız kaynak IP/port eşleşmesine göre değil,
+            WireGuard mesaj tipine göre de kabul ediliyor (anycast kenarı farklı portan
+            yanıtlayabiliyor).
+          - Çıkış ülkesi doğrulaması yumuşatıldı: `warp=on` ise tünel kabul edilir, ülke
+            farkı uyarı olarak gösterilir (UrbanVPN'in serbest çıkışları komşu ülkeye
+            geolokasyon verebiliyor).
+          - TUN'a ikinci DNS (1.1.1.1) eklendi; el sıkışma/backoff süreleri kısaltıldı.
 
           ### Not
           UrbanVPN altyapısı trafik/istatistik verisi toplayabilir (vendor gizlilik politikası).
