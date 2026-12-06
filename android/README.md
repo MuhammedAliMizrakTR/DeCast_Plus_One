@@ -1,7 +1,32 @@
 # DeCast One — Android 🤖
 
-**Liquid Glass** tasarımlı, ülke seçimli, tam VPN servisli Cloudflare WARP/One
-istemcisi. Paket: `com.plus.mualiy.larp.one` · minSdk 24 · targetSdk 37 · v1.0.0
+**Material 3 Expressive** tasarımlı, ülke seçimli, tam VPN servisli Cloudflare
+WARP/One istemcisi. Paket: `com.plus.mualiy.larp.one` · minSdk 24 · targetSdk 37 · v2.0.0
+
+## 2.0 mimarisi — UrbanVPN → WARP zinciri
+
+2.0'da çıkış ülkesi **çift-hop zincir** ile garantilenir:
+
+```
+cihaz ──▶ [ UrbanVPN <ülke> ] ──▶ [ WARP (MASQUE TCP 443) ] ──▶ internet
+```
+
+1. **Hop 1 — UrbanVPN**: seçilen ülkenin UrbanVPN HTTP CONNECT proxy'si
+   (`core/urban/UrbanApi.kt` + `UrbanHop.kt`; protokol vendor'ın tarayıcı
+   uzantısından tersine mühendislikle çıkarılmıştır — anonim kayıt → accs
+   token → sunucu listesi → accs-proxy token → CONNECT + Basic auth).
+2. **Hop 2 — WARP**: Cloudflare CONNECT-IP (MASQUE) oturumu hop-1 tüneli
+   üzerinden TLS ile konuşur; WARP, UrbanVPN çıkışını gördüğü için aynı
+   ülkede sonlanır.
+3. **Doğrulama**: `/cdn-cgi/trace` ile `loc=` + `warp=on` zincir üzerinden
+   kontrol edilir.
+
+Ülke listesi **80 ile sabittir** (`core/net/UrbanCountries.kt` — UrbanVPN'in
+yayınlanmış konum listesinden). Dinamik başarı modu: zincir başarısızsa
+doğrudan MASQUE, sonra WireGuard denenir; turlar arası backoff vardır.
+
+> **Gizlilik notu**: UrbanVPN altyapısı trafik/istatistik verisi toplayabilir
+> (vendor gizlilik politikası geçerlidir). WARP katmanı içeriği şifreler.
 
 ## Özellikler
 
