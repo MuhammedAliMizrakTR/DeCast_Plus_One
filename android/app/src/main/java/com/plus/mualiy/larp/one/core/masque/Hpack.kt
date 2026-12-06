@@ -124,10 +124,11 @@ object Hpack {
                     val len = LENS[sym]
                     if (len > bits) continue
                     val mask = (1L shl len) - 1
-                    if ((acc and mask) == CODES[sym]) {
+                    // next symbol sits at the TOP of the valid window
+                    if (((acc ushr (bits - len)) and mask) == CODES[sym]) {
                         out.write(sym)
                         bits -= len
-                        acc = acc shr len
+                        acc = acc and ((1L shl bits) - 1) // keep window right-aligned
                         progress = true
                         break
                     }
