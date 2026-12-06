@@ -4,10 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -17,16 +19,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.plus.mualiy.larp.one.ui.MainViewModel
-import com.plus.mualiy.larp.one.ui.miui.MiuiButton
-import com.plus.mualiy.larp.one.ui.miui.MiuiCard
-import com.plus.mualiy.larp.one.ui.miui.MiuiChip
-import com.plus.mualiy.larp.one.ui.miui.MiuiRow
-import com.plus.mualiy.larp.one.ui.miui.MiuiSectionTitle
-import com.plus.mualiy.larp.one.ui.theme.MiuiColors
+import com.plus.mualiy.larp.one.ui.expressive.EButton
+import com.plus.mualiy.larp.one.ui.expressive.ECard
+import com.plus.mualiy.larp.one.ui.expressive.EChip
+import com.plus.mualiy.larp.one.ui.expressive.ERow
+import com.plus.mualiy.larp.one.ui.expressive.ESectionTitle
+import com.plus.mualiy.larp.one.ui.theme.EColors
+import java.util.Locale
 
 @Composable
 fun EndpointsScreen(vm: MainViewModel) {
     val ui by vm.ui.collectAsState()
+    val rows = ui.scanResults
 
     LazyColumn(
         Modifier
@@ -35,50 +39,50 @@ fun EndpointsScreen(vm: MainViewModel) {
     ) {
         item {
             Spacer(Modifier.height(26.dp))
-            Text("Endpoints", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = MiuiColors.Text)
             Text(
-                "WARP anycast candidates — alive = handshake reply (type 2/3).",
-                color = MiuiColors.TextDim, fontSize = 12.sp,
+                "Endpoints",
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Black,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+                "WARP anycast adayları — alive = el sıkışma yanıtı.",
+                color = EColors.TextDim, fontSize = 13.sp, fontWeight = FontWeight.Medium,
             )
             Spacer(Modifier.height(14.dp))
-            MiuiButton(
-                if (ui.scanning) "Scanning…" else "Scan endpoints",
+            EButton(
+                if (ui.scanning) "Taranıyor…" else "Uç noktaları tara",
                 onClick = { vm.scan() },
                 enabled = !ui.scanning,
+                modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(8.dp))
             if (ui.message != null) {
-                Text(ui.message ?: "", color = MiuiColors.TextDim, fontSize = 12.sp)
+                Text(ui.message ?: "", color = EColors.TextDim, fontSize = 12.sp)
             }
-            MiuiSectionTitle(if (ui.scanResults.isEmpty()) "Learned cache" else "Scan results")
+            ESectionTitle(if (rows.isEmpty()) "Önbellek boş" else "Tarama sonuçları")
         }
-
-        val rows = ui.scanResults.ifEmpty { emptyList() }
         items(rows) { r ->
-            MiuiCard {
-                MiuiRow(
+            ECard {
+                ERow(
                     title = r.candidate.label,
-                    subtitle = when {
-                        r.rttMs != null -> String.format(java.util.Locale.US, "%.0f ms", r.rttMs)
-                        else -> "timeout"
-                    },
+                    subtitle = r.rttMs?.let { String.format(Locale.US, "%.0f ms", it) } ?: "timeout",
                     trailing = {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            MiuiChip(if (r.alive) "ALIVE" else "DOWN", if (r.alive) MiuiColors.Ok else MiuiColors.Bad)
-                            if (r.replyKind != null) MiuiChip(r.replyKind ?: "", MiuiColors.Accent, dim = true)
+                            EChip(if (r.alive) "ALIVE" else "DOWN", if (r.alive) EColors.Ok else EColors.Bad)
+                            if (r.replyKind != null) EChip(r.replyKind ?: "", EColors.Accent2, dim = true)
                         }
                     },
                 )
             }
             Spacer(Modifier.height(8.dp))
         }
-
         if (rows.isEmpty()) {
             item {
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "No scan yet — tap “Scan endpoints” to probe the anycast ranges.",
-                    color = MiuiColors.TextFaint, fontSize = 12.sp,
+                    "Henüz tarama yok — zincir modu taramayı otomatik de yapar.",
+                    color = EColors.TextFaint, fontSize = 12.sp,
                 )
             }
         }

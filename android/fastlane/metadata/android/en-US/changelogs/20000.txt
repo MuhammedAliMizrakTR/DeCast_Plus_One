@@ -1,0 +1,10 @@
+DeCast One 2.0.0
+
+- New architecture: UrbanVPN → WARP chain (double hop). Pick a country and the
+  tunnel exits through UrbanVPN in that country, then WARP in the same country:
+  device → UrbanVPN <country> → WARP → internet
+- Material 3 Expressive design language (vibrant colors, bold shapes)
+- Fixed 80-country list served by the UrbanVPN network
+- Dynamic success mode: chain → direct MASQUE → WireGuard, continuous retries
+- MTU 1280 fixed; MASQUE CONNECT-IP over TCP 443; full VpnService
+- Note: the UrbanVPN infrastructure may collect traffic data (see in-app notice)

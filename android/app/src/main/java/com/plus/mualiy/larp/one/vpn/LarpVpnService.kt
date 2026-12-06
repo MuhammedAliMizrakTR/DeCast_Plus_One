@@ -20,6 +20,7 @@ import com.plus.mualiy.larp.one.core.net.EndpointScanner
 import com.plus.mualiy.larp.one.core.net.Endpoints
 import com.plus.mualiy.larp.one.core.net.Selector
 import com.plus.mualiy.larp.one.core.store.AccountStore
+import com.plus.mualiy.larp.one.core.urban.UrbanHop
 import com.plus.mualiy.larp.one.core.warp.WarpApi
 import com.plus.mualiy.larp.one.core.wireguard.Engine
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +30,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.net.InetSocketAddress
 import java.net.URL
 
@@ -198,7 +200,15 @@ class LarpVpnService : VpnService() {
             }
         }
 
-        // 2. WireGuard attempts (skip if transport forced to masque).
+        // 2. CHAIN (2.0 default path): UrbanVPN <country> → WARP → internet.
+        if (country != null && store.transportMode != VpnController.Transport.WIREGUARD.id &&
+            store.transportMode != VpnController.Transport.MASQUE.id
+        ) {
+            if (!running) return false
+            if (tryChain(account, country)) return true
+        }
+
+        // 3. WireGuard attempts (skip if transport forced to masque).
         if (store.transportMode != VpnController.Transport.MASQUE.id) {
             for ((i, cand) in base.take(ATTEMPTS_PER_ROUND).withIndex()) {
                 if (!running) return false
@@ -254,6 +264,76 @@ class LarpVpnService : VpnService() {
             teardownTunnelOnly()
         }
         return false
+    }
+
+    /**
+     * 2.0 chain: device → [UrbanVPN in <country>] → [WARP] → internet.
+     * Hop 1 = HTTP CONNECT through the Urban proxy; hop 2 = WARP MASQUE
+     * CONNECT-IP speaking TLS through that tunnel. The exit is verified with
+     * /cdn-cgi/trace like every other path.
+     */
+    private suspend fun tryChain(account: AccountStore.Account, country: String): Boolean {
+        fun hops(h1: String, h2: String) = VpnController.update {
+            it.copy(
+                chain = true,
+                hops = listOf(
+                    VpnController.HopState("urban", "UrbanVPN $country", h1),
+                    VpnController.HopState("warp", "WARP", h2),
+                    VpnController.HopState("internet", "Internet", if (h2 == "up") "up" else "idle"),
+                ),
+            )
+        }
+        hops("wait", "idle")
+        var hop: UrbanHop.HopConnection? = null
+        try {
+            VpnController.update {
+                it.copy(
+                    status = VpnController.Status.VERIFYING,
+                    transport = VpnController.Transport.CHAIN.id,
+                    endpoint = "UrbanVPN $country → WARP",
+                    phase = "UrbanVPN $country bağlantısı…",
+                    message = null,
+                )
+            }
+            hop = withContext(Dispatchers.IO) {
+                UrbanHop.connect(country, protector = this@LarpVpnService)
+            }
+            hops("up", "wait")
+
+            VpnController.update { it.copy(phase = "WARP (MASQUE TCP 443) zincir üzerinden…") }
+            val client = MasqueClient(
+                authToken = account.token,
+                protector = this,
+                preConnectedSocket = hop.socket,
+            )
+            client.connect()
+            establishTun(account)
+            masqueEngine = MasqueEngine(client, this, scope, store.keepalive).also {
+                it.start(tun!!.fileDescriptor)
+            }
+            hops("up", "up")
+
+            val (colo, loc, warpOn) = probeTrace()
+            if (matches(country, loc, warpOn)) {
+                connected(
+                    VpnController.Transport.CHAIN,
+                    "UrbanVPN $country → WARP",
+                    colo, loc, country,
+                )
+                VpnController.update { it.copy(chain = true) }
+                hops("up", "up")
+                return true
+            }
+            return false
+        } catch (e: Exception) {
+            VpnController.update { it.copy(message = "Chain: ${e.message?.take(80)}") }
+            return false
+        } finally {
+            if (masqueEngine == null) {
+                // chain failed mid-way — close the hop socket
+                runCatching { hop?.socket?.close() }
+            }
+        }
     }
 
     private fun matches(country: String?, loc: String?, warpOn: Boolean): Boolean =

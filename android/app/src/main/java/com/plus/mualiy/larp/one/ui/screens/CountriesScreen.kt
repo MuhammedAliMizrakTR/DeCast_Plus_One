@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -15,25 +16,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.plus.mualiy.larp.one.core.net.ColoDb
+import com.plus.mualiy.larp.one.core.net.UrbanCountries
 import com.plus.mualiy.larp.one.ui.MainViewModel
-import com.plus.mualiy.larp.one.ui.miui.MiuiCard
-import com.plus.mualiy.larp.one.ui.miui.MiuiChip
-import com.plus.mualiy.larp.one.ui.miui.MiuiDivider
-import com.plus.mualiy.larp.one.ui.miui.MiuiRow
-import com.plus.mualiy.larp.one.ui.miui.MiuiSectionTitle
-import com.plus.mualiy.larp.one.ui.theme.MiuiColors
+import com.plus.mualiy.larp.one.ui.expressive.ECard
+import com.plus.mualiy.larp.one.ui.expressive.EChip
+import com.plus.mualiy.larp.one.ui.expressive.ERow
+import com.plus.mualiy.larp.one.ui.theme.EColors
 import com.plus.mualiy.larp.one.vpn.VpnController
 
 @Composable
 fun CountriesScreen(onConnect: (String?) -> Unit, vm: MainViewModel) {
-    val ui by vm.ui.collectAsState()
     val state by VpnController.state.collectAsState()
-    val learned = ui.learnedCountries.toMap()
-    val all = (ColoDb.COLOS.values.map { it.country } + learned.keys + listOf("TR", "DE", "US", "NL", "GB"))
-        .filter { it.length == 2 }
-        .map { it.uppercase() }
-        .distinct()
-        .sorted()
+    val all = UrbanCountries.ALL // fixed 80
 
     LazyColumn(
         Modifier
@@ -42,27 +36,29 @@ fun CountriesScreen(onConnect: (String?) -> Unit, vm: MainViewModel) {
     ) {
         item {
             Spacer(Modifier.height(26.dp))
-            Text("Countries", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = MiuiColors.Text)
             Text(
-                "Pick an exit country — the selector scans and verifies via cdn-cgi/trace.",
-                color = MiuiColors.TextDim, fontSize = 12.sp,
+                "Countries",
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Black,
+                color = MaterialTheme.colorScheme.onBackground,
             )
-            MiuiSectionTitle("Exits")
-            Spacer(Modifier.height(2.dp))
+            Text(
+                "80 sabit çıkış · UrbanVPN → WARP zinciri aynı ülkede",
+                color = EColors.TextDim, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.height(14.dp))
         }
-        items(all) { cc ->
-            MiuiCard {
-                MiuiRow(
-                    title = "${ColoDb.flag(cc)}  ${ColoDb.countryName(cc)}",
-                    subtitle = cc + (learned[cc]?.let { " · $it colo(s) known" } ?: ""),
+        items(all) { e ->
+            val active = state.country.equals(e.iso2, true) || state.exitLoc.equals(e.iso2, true)
+            ECard {
+                ERow(
+                    title = "${ColoDb.flag(e.iso2)}  ${e.name}",
+                    subtitle = e.iso2 + (if (active) " · aktif zincir" else ""),
                     trailing = {
-                        if (state.country.equals(cc, true) || state.exitLoc.equals(cc, true)) {
-                            MiuiChip("ACTIVE", MiuiColors.Ok)
-                        } else {
-                            MiuiChip(cc, MiuiColors.Accent, dim = true)
-                        }
+                        if (active) EChip("ACTIVE", EColors.Ok)
+                        else EChip("ZİNCİR", EColors.Accent, dim = true)
                     },
-                    onClick = { onConnect(cc) },
+                    onClick = { onConnect(e.iso2) },
                 )
             }
             Spacer(Modifier.height(8.dp))

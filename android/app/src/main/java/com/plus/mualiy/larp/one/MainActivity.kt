@@ -12,7 +12,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import com.plus.mualiy.larp.one.ui.AppRoot
 import com.plus.mualiy.larp.one.ui.theme.DeCastOneTheme
-import com.plus.mualiy.larp.one.ui.theme.MiuiColors
+import com.plus.mualiy.larp.one.ui.theme.EColors
 import com.plus.mualiy.larp.one.vpn.LarpVpnService
 
 class MainActivity : ComponentActivity() {
@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             DeCastOneTheme {
-                Surface(modifier = Modifier.fillMaxSize(), color = MiuiColors.Bg) {
+                Surface(modifier = Modifier.fillMaxSize(), color = EColors.Bg) {
                     AppRoot(onConnect = ::requestVpnAndConnect)
                 }
             }

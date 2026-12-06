@@ -5,10 +5,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -21,13 +24,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.plus.mualiy.larp.one.ui.MainViewModel
-import com.plus.mualiy.larp.one.ui.miui.MiuiButton
-import com.plus.mualiy.larp.one.ui.miui.MiuiCard
-import com.plus.mualiy.larp.one.ui.miui.MiuiChip
-import com.plus.mualiy.larp.one.ui.miui.MiuiRow
-import com.plus.mualiy.larp.one.ui.miui.MiuiSectionTitle
-import com.plus.mualiy.larp.one.ui.miui.MiuiSwitch
-import com.plus.mualiy.larp.one.ui.theme.MiuiColors
+import com.plus.mualiy.larp.one.ui.expressive.EButton
+import com.plus.mualiy.larp.one.ui.expressive.ECard
+import com.plus.mualiy.larp.one.ui.expressive.EChip
+import com.plus.mualiy.larp.one.ui.expressive.ERow
+import com.plus.mualiy.larp.one.ui.expressive.ESectionTitle
+import com.plus.mualiy.larp.one.ui.expressive.ESwitch
+import com.plus.mualiy.larp.one.ui.expressive.ETonalButton
+import com.plus.mualiy.larp.one.ui.theme.EColors
 
 @Composable
 fun SettingsScreen(vm: MainViewModel) {
@@ -46,35 +50,38 @@ fun SettingsScreen(vm: MainViewModel) {
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(26.dp))
-        Text("Settings", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = MiuiColors.Text)
+        Text(
+            "Settings",
+            fontSize = 32.sp,
+            fontWeight = FontWeight.Black,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
 
-        MiuiSectionTitle("Account")
-        MiuiCard {
-            MiuiRow(
-                title = if (ui.accountReady) "WARP identity ready" else "No WARP identity",
+        ESectionTitle("Hesap")
+        ECard {
+            ERow(
+                title = if (ui.accountReady) "WARP kimliği hazır" else "WARP kimliği yok",
                 subtitle = if (ui.accountReady) "${ui.accountType} · warp+=${ui.warpPlus}"
-                else "Register to obtain a Cloudflare WARP profile",
-                trailing = {
-                    if (!ui.accountReady) {
-                        MiuiChip("REGISTER", MiuiColors.Accent)
-                    }
-                },
+                else "Cloudflare WARP profili edinmek için dokunun",
+                trailing = { if (!ui.accountReady) EChip("KAYIT", EColors.Accent) },
                 onClick = { vm.ensureAccount() },
             )
             if (ui.accountReady) {
-                androidx.compose.material3.OutlinedTextField(
+                OutlinedTextField(
                     value = license,
                     onValueChange = { license = it },
-                    label = { Text("WARP+ license key", color = MiuiColors.TextDim) },
+                    label = { Text("WARP+ lisans anahtarı") },
                     singleLine = true,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                 )
                 Row(
                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    MiuiButton(
-                        "Apply license",
+                    EButton(
+                        "Lisansı uygula",
                         onClick = { vm.applyLicense(license) { licenseMsg = it } },
                         modifier = Modifier.weight(1f),
                     )
@@ -82,7 +89,7 @@ fun SettingsScreen(vm: MainViewModel) {
                 if (licenseMsg != null) {
                     Text(
                         licenseMsg ?: "",
-                        color = MiuiColors.TextDim,
+                        color = EColors.TextDim,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(16.dp),
                     )
@@ -90,23 +97,19 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
 
-        MiuiSectionTitle("Connection")
-        MiuiCard {
-            MiuiRow(
-                title = "Transport mode",
+        ESectionTitle("Bağlantı")
+        ECard {
+            ERow(
+                title = "Taşıma modu",
                 subtitle = when (transport) {
-                    "auto" -> "Dynamic success — WireGuard first, MASQUE TCP 443 fallback"
-                    "wireguard" -> "WireGuard UDP only"
-                    else -> "MASQUE (CONNECT-IP) over TCP 443 only"
+                    "auto" -> "2.0 zincir: UrbanVPN → WARP (önerilen)"
+                    "wireguard" -> "Yalnızca WireGuard UDP"
+                    else -> "Yalnızca MASQUE TCP 443"
                 },
                 trailing = {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("auto" to "AUTO", "wireguard" to "WG", "masque" to "MASQUE").forEach { (id, lbl) ->
-                            MiuiChip(
-                                lbl,
-                                if (transport == id) MiuiColors.Accent else MiuiColors.TextFaint,
-                                dim = transport != id,
-                            )
+                        listOf("auto" to "ZİNCİR", "wireguard" to "WG", "masque" to "MASQUE").forEach { (id, lbl) ->
+                            EChip(lbl, if (transport == id) EColors.Accent else EColors.TextFaint, dim = transport != id)
                         }
                     }
                 },
@@ -119,24 +122,19 @@ fun SettingsScreen(vm: MainViewModel) {
                     vm.setTransportMode(transport)
                 },
             )
-            MiuiRow(
+            ERow(
                 title = "MTU",
-                subtitle = "Fixed at 1280 — WireGuard-safe tunnel MTU",
-                trailing = { MiuiChip("1280", MiuiColors.Accent) },
+                subtitle = "1280 — sabit (WireGuard-güvenli)",
+                trailing = { EChip("1280", EColors.Accent) },
             )
-            MiuiRow(
+            ERow(
                 title = "DNS",
                 subtitle = s.dns,
             )
-            MiuiRow(
+            ERow(
                 title = "Keepalive",
-                subtitle = "${s.keepalive}s — NAT traversal",
-                trailing = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MiuiChip("−", MiuiColors.Accent, dim = true)
-                        MiuiChip("+", MiuiColors.Accent, dim = true)
-                    }
-                },
+                subtitle = "${s.keepalive}s — NAT tutma",
+                trailing = { EChip("DEĞİŞTİR", EColors.Accent2, dim = true) },
                 onClick = {
                     s.keepalive = when (s.keepalive) {
                         15 -> 25
@@ -147,42 +145,41 @@ fun SettingsScreen(vm: MainViewModel) {
             )
         }
 
-        MiuiSectionTitle("Advanced")
-        MiuiCard {
-            MiuiRow(
-                title = "Include IPv6 ranges",
-                subtitle = "2606:4700:d0::/64, d1::/64 in scans",
+        ESectionTitle("Gelişmiş")
+        ECard {
+            ERow(
+                title = "IPv6 aralıkları",
+                subtitle = "2606:4700:d0::/64, d1::/64 taramalara dahil",
                 trailing = {
-                    MiuiSwitch(v6) {
-                        v6 = it
-                        s.includeV6 = it
-                    }
+                    ESwitch(v6) { v6 = it; s.includeV6 = it }
                 },
             )
-            MiuiRow(
-                title = "Experimental prefixes",
-                subtitle = "162.159.193/204 — mostly non-terminating",
+            ERow(
+                title = "Deneysel ön ekler",
+                subtitle = "162.159.193/204 — çoğunlukla sonlanmıyor",
                 trailing = {
-                    MiuiSwitch(experimental) {
-                        experimental = it
-                        s.includeExperimental = it
-                    }
+                    ESwitch(experimental) { experimental = it; s.includeExperimental = it }
                 },
             )
-            MiuiRow(
-                title = "Wipe local state",
-                subtitle = "Removes the WARP identity and learned cache",
-                trailing = { MiuiChip("WIPE", MiuiColors.Bad) },
+            ERow(
+                title = "Yerel durumu sıfırla",
+                subtitle = "WARP kimliği ve öğrenilen önbellek silinir",
+                trailing = { EChip("SIFIRLA", EColors.Bad) },
                 onClick = { vm.wipe() },
             )
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(10.dp))
+        ETonalButton(
+            "UrbanVPN gizlilik notu: bu altyapı trafik verisi toplayabilir",
+            onClick = { },
+            modifier = Modifier.fillMaxWidth(),
+        )
         Text(
-            "DeCast One 1.1.0 · Mualiy Labs V3",
-            color = MiuiColors.TextFaint,
+            "DeCast One 2.0.0 · Mualiy Labs V3",
+            color = EColors.TextFaint,
             fontSize = 11.sp,
-            modifier = Modifier.padding(bottom = 28.dp),
+            modifier = Modifier.padding(top = 12.dp, bottom = 28.dp),
         )
     }
 }

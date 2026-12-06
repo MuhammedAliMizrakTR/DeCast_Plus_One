@@ -12,6 +12,7 @@ object VpnController {
     enum class Status { DISCONNECTED, CONNECTING, VERIFYING, CONNECTED, RETRYING, ERROR }
 
     enum class Transport(val id: String, val label: String) {
+        CHAIN("chain", "UrbanVPN → WARP"),
         WIREGUARD("wireguard", "WireGuard · UDP"),
         MASQUE("masque", "MASQUE · TCP 443");
 
@@ -19,6 +20,12 @@ object VpnController {
             fun fromId(id: String?): Transport? = entries.firstOrNull { it.id == id }
         }
     }
+
+    data class HopState(
+        val id: String,        // "urban" | "warp" | "internet"
+        val label: String,     // e.g. "UrbanVPN DE"
+        val state: String,     // idle | wait | up | down
+    )
 
     data class ConnectionInfo(
         val status: Status = Status.DISCONNECTED,
@@ -32,6 +39,8 @@ object VpnController {
         val transport: String? = null,    // Transport.id of the live tunnel
         val phase: String? = null,        // dynamic-mode detail line
         val round: Int = 0,               // dynamic retry round counter
+        val chain: Boolean = false,       // UrbanVPN→WARP chain active
+        val hops: List<HopState> = emptyList(),
         val txBytes: Long = 0,
         val rxBytes: Long = 0,
         val connectedAt: Long = 0L,

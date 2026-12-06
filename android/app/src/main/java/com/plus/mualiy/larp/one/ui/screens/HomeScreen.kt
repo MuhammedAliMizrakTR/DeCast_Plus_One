@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -21,10 +23,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.plus.mualiy.larp.one.ui.MainViewModel
-import com.plus.mualiy.larp.one.ui.miui.MiuiCard
-import com.plus.mualiy.larp.one.ui.miui.MiuiChip
-import com.plus.mualiy.larp.one.ui.miui.MiuiPowerButton
-import com.plus.mualiy.larp.one.ui.theme.MiuiColors
+import com.plus.mualiy.larp.one.ui.expressive.ECard
+import com.plus.mualiy.larp.one.ui.expressive.EChip
+import com.plus.mualiy.larp.one.ui.expressive.EHopChain
+import com.plus.mualiy.larp.one.ui.expressive.EPowerButton
+import com.plus.mualiy.larp.one.ui.expressive.EStatTile
+import com.plus.mualiy.larp.one.ui.theme.EColors
 import com.plus.mualiy.larp.one.vpn.LarpVpnService
 import com.plus.mualiy.larp.one.vpn.VpnController
 import java.util.Locale
@@ -32,13 +36,23 @@ import java.util.Locale
 @Composable
 fun HomeScreen(onConnect: (String?) -> Unit, vm: MainViewModel) {
     val state by VpnController.state.collectAsState()
-    val ui by vm.ui.collectAsState()
     val context = LocalContext.current
 
     val connected = state.status == VpnController.Status.CONNECTED
     val busy = state.status == VpnController.Status.CONNECTING ||
         state.status == VpnController.Status.VERIFYING
     val retrying = state.status == VpnController.Status.RETRYING
+
+    // hop chain nodes: device → urban → warp → internet
+    val hops = state.hops
+    val nodes = buildList {
+        add(Triple("📱", "Cihaz", "up"))
+        val urban = hops.firstOrNull { it.id == "urban" }
+        val warp = hops.firstOrNull { it.id == "warp" }
+        add(Triple("🛡️", urban?.label ?: "UrbanVPN", urban?.state ?: "idle"))
+        add(Triple("⚡", "WARP", warp?.state ?: "idle"))
+        add(Triple("🌍", "İnternet", if (connected) "up" else "idle"))
+    }
 
     Column(
         Modifier
@@ -47,66 +61,53 @@ fun HomeScreen(onConnect: (String?) -> Unit, vm: MainViewModel) {
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(26.dp))
-        Text("DeCast One", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = MiuiColors.Text)
         Text(
-            "Mualiy Labs V3 · country-selectable WARP",
-            color = MiuiColors.TextDim, fontSize = 13.sp,
+            "DeCast One",
+            fontSize = 32.sp,
+            fontWeight = FontWeight.Black,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Text(
+            "2.0 · UrbanVPN → WARP zinciri · 80 ülke",
+            color = EColors.TextDim, fontSize = 13.sp, fontWeight = FontWeight.Medium,
         )
 
         Spacer(Modifier.height(18.dp))
 
-        // -- hero card ------------------------------------------------------
-        MiuiCard {
+        // -- chain card ------------------------------------------------------
+        ECard {
+            Spacer(Modifier.height(16.dp))
+            EHopChain(nodes)
+            Spacer(Modifier.height(12.dp))
             Row(
-                Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(state.flag, fontSize = 46.sp)
-                Spacer(Modifier.height(0.dp))
-                Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                    Text(
-                        when {
-                            connected -> state.countryLabel
-                            busy -> "Connecting…"
-                            retrying -> "Retrying…"
-                            state.status == VpnController.Status.ERROR -> "Not connected"
-                            else -> "Tap to connect"
-                        },
-                        fontSize = 21.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MiuiColors.Text,
-                    )
-                    Text(
-                        when {
-                            connected -> "${state.coloLabel} · ${state.transportLabel}"
-                            state.phase != null -> state.phase ?: ""
-                            else -> "Auto · WireGuard → MASQUE TCP 443"
-                        },
-                        fontSize = 12.sp,
-                        color = MiuiColors.TextDim,
-                    )
-                }
-            }
-            Row(
-                Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp),
+                horizontalArrangement = Arrangement.Center,
             ) {
                 if (connected) {
-                    MiuiChip(state.exitLoc ?: "—", MiuiColors.Ok)
-                    MiuiChip(state.transportLabel, MiuiColors.Accent)
-                }
-                if (state.message != null && !connected) {
-                    MiuiChip(state.message ?: "", MiuiColors.Bad)
+                    EChip(state.flag + "  " + state.exitLoc.orEmpty(), EColors.Ok)
+                    Spacer(Modifier.width(8.dp))
+                    EChip(state.transportLabel, EColors.Accent)
+                } else if (state.message != null) {
+                    EChip(state.message ?: "", EColors.Bad)
+                } else {
+                    EChip(
+                        when {
+                            busy || retrying -> state.phase ?: "Bağlanıyor…"
+                            else -> "Bağlantı için başlatın"
+                        },
+                        EColors.Accent2, dim = true,
+                    )
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(16.dp))
         }
 
         Spacer(Modifier.height(22.dp))
 
-        // -- power button ---------------------------------------------------
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            MiuiPowerButton(
+            EPowerButton(
                 active = connected,
                 busy = busy || retrying,
                 label = when {
@@ -115,22 +116,18 @@ fun HomeScreen(onConnect: (String?) -> Unit, vm: MainViewModel) {
                     else -> "START"
                 },
                 onClick = {
-                    if (connected || busy || retrying) {
-                        LarpVpnService.stop(context)
-                    } else {
-                        onConnect(state.country ?: ui.let { vm.settings.targetCountry })
-                    }
+                    if (connected || busy || retrying) LarpVpnService.stop(context)
+                    else onConnect(vm.settings.targetCountry)
                 },
             )
         }
 
         Spacer(Modifier.height(22.dp))
 
-        // -- stats ----------------------------------------------------------
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatCard("Download", humanBytes(state.rxBytes), Modifier.weight(1f))
-            StatCard("Upload", humanBytes(state.txBytes), Modifier.weight(1f))
-            StatCard(
+            EStatTile("Download", humanBytes(state.rxBytes), Modifier.weight(1f))
+            EStatTile("Upload", humanBytes(state.txBytes), Modifier.weight(1f))
+            EStatTile(
                 if (connected) "Session" else "Round",
                 if (connected) sessionTime(state.connectedAt) else "${state.round}",
                 Modifier.weight(1f),
@@ -139,36 +136,24 @@ fun HomeScreen(onConnect: (String?) -> Unit, vm: MainViewModel) {
 
         Spacer(Modifier.height(12.dp))
 
-        // -- dynamic mode ----------------------------------------------------
-        MiuiCard {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("∞", fontSize = 26.sp, color = MiuiColors.Accent)
-                Column(Modifier.padding(start = 12.dp)) {
+        ECard {
+            Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("∞", fontSize = 26.sp, color = EColors.Accent)
+                Column(Modifier.padding(start = 14.dp)) {
                     Text(
-                        "Dynamic success mode",
-                        color = MiuiColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                        "Dinamik başarı modu",
+                        color = EColors.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        "Keeps trying with backoff and falls back to MASQUE over TCP 443 " +
-                            "when WireGuard UDP is blocked. MTU fixed at 1280.",
-                        color = MiuiColors.TextDim, fontSize = 12.sp,
+                        "Zincir (UrbanVPN → WARP) → doğrudan WARP → WireGuard sırasıyla " +
+                            "denenir; her tur backoff ile yeniden denenir. MTU 1280 sabit.",
+                        color = EColors.TextDim, fontSize = 12.sp,
                     )
                 }
             }
         }
 
         Spacer(Modifier.height(28.dp))
-    }
-}
-
-@Composable
-private fun StatCard(title: String, value: String, modifier: Modifier = Modifier) {
-    MiuiCard(modifier) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Text(title, color = MiuiColors.TextFaint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(4.dp))
-            Text(value, color = MiuiColors.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-        }
     }
 }
 
