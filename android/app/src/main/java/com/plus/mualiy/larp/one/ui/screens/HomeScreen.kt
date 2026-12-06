@@ -126,7 +126,7 @@ fun HomeScreen(
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Image(
-                    painter = painterResource(R.mipmap.ic_launcher),
+                    painter = painterResource(R.drawable.ic_mark),
                     contentDescription = null,
                     modifier = Modifier
                         .size(48.dp)
@@ -151,7 +151,7 @@ fun HomeScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                EChip("v2.2", pal.accent)
+                EChip("v2.2.1", pal.accent)
             }
         }
 
