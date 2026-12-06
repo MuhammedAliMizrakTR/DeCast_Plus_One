@@ -97,7 +97,9 @@ object ColoDb {
     fun flag(countryCode: String?): String {
         if (countryCode == null || countryCode.length != 2) return "🌍"
         val cc = countryCode.uppercase()
-        return (0x1F1E6 + (cc[0] - 'A')).toChar().toString() + (0x1F1E6 + (cc[1] - 'A')).toChar()
+        // Regional indicators live in the SMP: use Character.toChars for surrogates.
+        return String(Character.toChars(0x1F1E6 + (cc[0] - 'A'))) +
+            String(Character.toChars(0x1F1E6 + (cc[1] - 'A')))
     }
 
     /** Parse /cdn-cgi/trace body → (colo, loc, warp). */
