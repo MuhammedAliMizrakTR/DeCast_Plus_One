@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+
+# Test / tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# DeCast One local state (contains private keys!)
+.decastone/
+account.json
+endpoint_cache.json
+decastone.conf
+*.conf
+!docs/*.conf
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Android build outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.apk
+*.aab

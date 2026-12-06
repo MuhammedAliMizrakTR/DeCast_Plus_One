@@ -1,0 +1,15 @@
+DeCast One turns the reverse-engineered Cloudflare WARP (Cloudflare One) anycast data plane into a country-selectable VPN — with a full Android VpnService and a Liquid Glass interface.
+
+HOW COUNTRY SELECTION WORKS
+Cloudflare picks the exit colo via BGP — you cannot ask for a country. But the client fully controls the Endpoint line, and different anycast prefixes demonstrably land in different countries. DeCast One scans WARP endpoints with real WireGuard handshake probes, ranks the candidates (learned cache first), brings the tunnel up and verifies the egress against Cloudflare's own /cdn-cgi/trace until loc= matches your target. No guessing — every connection is proven, and every miss is learned.
+
+FEATURES
+• Liquid Glass design: translucent panels, real background blur, drifting gradient orbs, animated status ring
+• Full VPN service: userspace WireGuard engine (Noise_IKpsk2), TUN interface, keepalive and automatic rekey
+• Verified country selection with a rank→verify→learn loop
+• WARP account registration and WARP+ license support
+• Endpoint scanner across the WARP anycast inventory (6 IPv4 pools, 54 UDP ports)
+• Cloudflare colo database with city/country labels and flags
+• wg-quick-compatible profiles
+
+DeCast One is not affiliated with Cloudflare. Built for internet freedom research (Mualiy Labs V3).

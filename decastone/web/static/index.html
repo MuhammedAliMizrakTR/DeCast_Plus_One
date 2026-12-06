@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeCast One · Mualiy Labs V3</title>
+<style>
+  :root {
+    --bg: #0b0e14; --panel: #121722; --panel2: #171e2c; --line: #232c3f;
+    --txt: #e6edf7; --dim: #8b98ad; --acc: #f6821f; --acc2: #4da3ff;
+    --ok: #2ecc71; --bad: #e74c3c; --warn: #f1c40f;
+    --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(1200px 600px at 80% -10%, #1a2336 0%, var(--bg) 55%);
+    color: var(--txt); font: 15px/1.55 -apple-system, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 22px 60px; }
+  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 8px; }
+  .logo {
+    width: 46px; height: 46px; border-radius: 12px; flex: none;
+    background: linear-gradient(135deg, var(--acc), #ff5e3a);
+    display: grid; place-items: center; font-weight: 800; font-size: 20px; color: #14100a;
+    box-shadow: 0 6px 24px rgba(246,130,31,.35);
+  }
+  h1 { font-size: 26px; letter-spacing: .4px; }
+  h1 small { color: var(--dim); font-weight: 500; font-size: 14px; display: block; letter-spacing: 1.4px; text-transform: uppercase; }
+  .badge {
+    padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
+    letter-spacing: 1px; text-transform: uppercase;
+  }
+  .badge.demo { background: rgba(241,196,15,.15); color: var(--warn); border: 1px solid rgba(241,196,15,.4); }
+  .badge.live { background: rgba(46,204,113,.15); color: var(--ok); border: 1px solid rgba(46,204,113,.4); }
+  .mission {
+    margin: 18px 0 26px; padding: 16px 18px; border-left: 3px solid var(--acc);
+    background: linear-gradient(90deg, rgba(246,130,31,.10), transparent 70%);
+    border-radius: 10px; color: var(--dim);
+  }
+  .mission b { color: var(--txt); }
+  .grid { display: grid; gap: 16px; }
+  .cards { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 22px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px;
+  }
+  .card .num { font-size: 26px; font-weight: 800; color: var(--acc2); font-family: var(--mono); }
+  .card .lbl { color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: 1.1px; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 20px; margin-bottom: 22px;
+  }
+  .panel h2 { font-size: 17px; margin-bottom: 12px; display: flex; align-items: center; gap: 10px; }
+  .panel h2 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--acc); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
+  code, pre { font-family: var(--mono); font-size: 12.5px; }
+  pre {
+    background: #0d1119; border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px; overflow: auto; color: #a5d6ff; white-space: pre;
+  }
+  .kv { display: grid; grid-template-columns: 170px 1fr; gap: 6px 14px; font-size: 13.5px; }
+  .kv dt { color: var(--dim); } .kv dd { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 16px; }
+  .chip {
+    border: 1px solid var(--line); background: var(--panel2); color: var(--txt);
+    padding: 7px 14px; border-radius: 999px; cursor: pointer; font-size: 13px;
+    transition: all .15s ease; user-select: none;
+  }
+  .chip:hover { border-color: var(--acc2); transform: translateY(-1px); }
+  .chip.active { background: var(--acc); border-color: var(--acc); color: #16100a; font-weight: 700; }
+  .chip small { color: inherit; opacity: .75; margin-left: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--dim); font-size: 11.5px; text-transform: uppercase; letter-spacing: 1px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 10px; border-bottom: 1px solid rgba(35,44,63,.55); font-family: var(--mono); font-size: 12.5px; }
+  tr:hover td { background: rgba(77,163,255,.05); }
+  .pill { padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .pill.ok { background: rgba(46,204,113,.16); color: var(--ok); }
+  .pill.bad { background: rgba(231,76,60,.16); color: var(--bad); }
+  .timeline { list-style: none; margin-top: 8px; }
+  .timeline li {
+    display: flex; gap: 12px; align-items: baseline; padding: 8px 12px; border-left: 2px solid var(--line);
+    margin-left: 8px; font-family: var(--mono); font-size: 12.5px;
+  }
+  .timeline li.ok { border-color: var(--ok); }
+  .timeline li.bad { border-color: var(--bad); }
+  .timeline .mark { font-weight: 800; }
+  .timeline li.ok .mark { color: var(--ok); } .timeline li.bad .mark { color: var(--bad); }
+  .result {
+    margin-top: 14px; padding: 14px 16px; border-radius: 12px; font-size: 14px;
+    display: none;
+  }
+  .result.show { display: block; }
+  .result.ok { background: rgba(46,204,113,.10); border: 1px solid rgba(46,204,113,.4); }
+  .result.bad { background: rgba(231,76,60,.10); border: 1px solid rgba(231,76,60,.4); }
+  .filter { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .filter input, .filter select {
+    background: var(--panel2); border: 1px solid var(--line); color: var(--txt);
+    border-radius: 9px; padding: 8px 12px; font-size: 13px;
+  }
+  .btn {
+    background: var(--acc); color: #16100a; border: 0; border-radius: 10px;
+    padding: 10px 20px; font-weight: 800; cursor: pointer; font-size: 14px;
+  }
+  .btn:hover { filter: brightness(1.08); }
+  .btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--txt); }
+  .dim { color: var(--dim); }
+  footer { margin-top: 30px; color: var(--dim); font-size: 12.5px; text-align: center; }
+  footer a { color: var(--acc2); text-decoration: none; }
+  .pillars { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .pillar { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .pillar b { display: block; margin-bottom: 4px; font-size: 13px; }
+  .pillar span { color: var(--dim); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">D1</div>
+    <h1>DeCast One <small>Mualiy Labs V3 · Cloudflare WARP/One Console</small></h1>
+    <span id="modeBadge" class="badge demo">DEMO DATASET</span>
+  </header>
+
+  <div class="mission">
+    <b>Mission:</b> reverse-engineer the Cloudflare WARP (Cloudflare One) anycast data plane and turn it into a
+    <b>country-selectable VPN</b>. The client cannot ask Cloudflare for a colo — but it fully controls the
+    <code>Endpoint = ip:port</code> line, and different anycast prefixes demonstrably land in different countries.
+    DeCast One scans, ranks, and <b>verifies</b> the egress via <code>/cdn-cgi/trace</code> until <code>loc=</code> matches the target.
+  </div>
+
+  <div class="grid cards" id="stats"></div>
+
+  <div class="panel">
+    <h2><span class="dot"></span>Country Selector — Rank → Verify Loop</h2>
+    <div class="chips" id="countryChips"></div>
+    <button class="btn" id="runBtn">Run selection</button>
+    <button class="btn ghost" id="confBtn">Show profile</button>
+    <ul class="timeline" id="timeline"></ul>
+    <div class="result" id="result"></div>
+    <pre id="confBox" style="display:none; margin-top:14px"></pre>
+  </div>
+
+  <div class="two">
+    <div class="panel">
+      <h2><span class="dot"></span>RE Insight — Why endpoint choice = country choice</h2>
+      <div class="pillars">
+        <div class="pillar"><b>1 · Anycast pool</b><span>6×/24 v4 + 2×/64 v6 prefixes, 54 UDP ports. Same service, every colo.</span></div>
+        <div class="pillar"><b>2 · BGP divergence</b><span>Prefixes take different inter-domain paths per vantage — field-mapped: 162.159.192.*→ARN vs 162.159.195.*→DME from one ISP.</span></div>
+        <div class="pillar"><b>3 · The lever</b><span>Only controllable variable on the client: the Endpoint line. Change it → change the terminating colo.</span></div>
+        <div class="pillar"><b>4 · Ground truth</b><span>Through the tunnel, /cdn-cgi/trace reports colo=, loc= (egress country), warp=on. Verify, never guess.</span></div>
+      </div>
+      <dl class="kv" style="margin-top:16px">
+        <dt>Registration API</dt><dd>POST https://api.cloudflareclient.com/v0a5641/reg</dd>
+        <dt>Handshake</dt><dd>Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s (WireGuard)</dd>
+        <dt>Server static key</dt><dd>bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=</dd>
+        <dt>Probe</dt><dd>stateless 148-byte Handshake Initiation → reply type 2/3 = alive</dd>
+      </dl>
+    </div>
+
+    <div class="panel">
+      <h2><span class="dot"></span>Endpoint Scan Table</h2>
+      <div class="filter">
+        <input id="fq" placeholder="filter endpoint / colo…" style="min-width:210px">
+        <select id="floc"><option value="">all countries</option></select>
+        <select id="falive">
+          <option value="">all</option><option value="1">alive only</option><option value="0">dead only</option>
+        </select>
+      </div>
+      <div style="overflow:auto; max-height:430px">
+        <table>
+          <thead><tr><th>Endpoint</th><th>Prefix</th><th>Colo</th><th>Loc</th><th>RTT</th><th>Status</th></tr></thead>
+          <tbody id="epBody"></tbody>
+        </table>
+      </div>
+      <div class="dim" style="margin-top:8px" id="epCount"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2><span class="dot"></span>Profile Preview (wg-quick)</h2>
+    <pre id="profileBox">loading…</pre>
+  </div>
+
+  <footer>
+    DeCast One v0.3.0 · Apache-2.0 · built for internet freedom ·
+    <a href="/api/docs">API docs</a>
+  </footer>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let META = null, ENDPOINTS = [], COUNTRIES = [], selected = null;
+
+async function j(url, opts) {
+  const r = await fetch(url, opts);
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function boot() {
+  [META, epData, countryData, profile] = await Promise.all([
+    j('/api/meta'), j('/api/endpoints'), j('/api/countries'), j('/api/config?country=DE')
+  ]);
+  ENDPOINTS = epData.endpoints;
+  COUNTRIES = countryData.countries;
+  $('modeBadge').textContent = META.mode === 'live' ? 'LIVE CACHE' : 'DEMO DATASET';
+  $('modeBadge').className = 'badge ' + (META.mode === 'live' ? 'live' : 'demo');
+
+  $('stats').innerHTML = [
+    ['Endpoint combos', META.inventory.endpoint_combos.toLocaleString()],
+    ['v4 / v6 prefixes', META.inventory.v4_prefixes.length + ' / ' + META.inventory.v6_prefixes.length],
+    ['WG ports', META.inventory.ports.length],
+    ['Known colos', META.colos_known],
+    ['Verified countries', COUNTRIES.length],
+  ].map(([lbl, num]) => `<div class="card"><div class="num">${num}</div><div class="lbl">${lbl}</div></div>`).join('');
+
+  $('countryChips').innerHTML = COUNTRIES.map(c =>
+    `<div class="chip" data-cc="${esc(c.country)}">${esc(c.country)}<small>${esc(c.name)} · ${c.alive}</small></div>`
+  ).join('') || '<div class="dim">no verified countries yet</div>';
+  $('countryChips').querySelectorAll('.chip').forEach(ch => ch.onclick = () => {
+    $('countryChips').querySelectorAll('.chip').forEach(x => x.classList.remove('active'));
+    ch.classList.add('active');
+    selected = ch.dataset.cc;
+  });
+
+  const locSel = $('floc');
+  [...new Set(ENDPOINTS.map(e => e.loc).filter(Boolean))].sort().forEach(cc => {
+    const o = document.createElement('option'); o.value = cc; o.textContent = cc; locSel.appendChild(o);
+  });
+  renderTable();
+  $('profileBox').textContent = profile.conf;
+  $('fq').oninput = $('floc').onchange = $('falive').onchange = renderTable;
+}
+
+function renderTable() {
+  const q = $('fq').value.toLowerCase(), loc = $('floc').value, alive = $('falive').value;
+  const rows = ENDPOINTS.filter(e =>
+    (!q || (e.endpoint + ' ' + (e.colo||'')).toLowerCase().includes(q)) &&
+    (!loc || e.loc === loc) &&
+    (alive === '' || String(e.alive ? 1 : 0) === alive)
+  );
+  $('epBody').innerHTML = rows.slice(0, 200).map(e => `
+    <tr>
+      <td>${esc(e.endpoint)}</td>
+      <td>${esc(e.prefix)}</td>
+      <td>${esc(e.colo || '—')}</td>
+      <td>${esc(e.loc || '—')}</td>
+      <td>${e.rtt_ms != null ? e.rtt_ms + ' ms' : '—'}</td>
+      <td>${e.alive ? '<span class="pill ok">' + esc(e.reply_kind || 'alive') + '</span>' : '<span class="pill bad">dead</span>'}</td>
+    </tr>`).join('');
+  $('epCount').textContent = `showing ${Math.min(rows.length, 200)} / ${rows.length} matching endpoints`;
+}
+
+$('runBtn').onclick = async () => {
+  if (!selected) { alert('Pick a country chip first'); return; }
+  $('result').className = 'result'; $('result').style.display = 'none';
+  $('timeline').innerHTML = '<li class="dim">running verify loop…</li>';
+  const data = await j('/api/connect', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({country: selected, max_attempts: 8})
+  });
+  $('timeline').innerHTML = data.attempts.map(a => `
+    <li class="${a.ok ? 'ok' : 'bad'}">
+      <span class="mark">${a.ok ? '✔' : '✗'}</span>
+      <span>${esc(a.endpoint)}</span>
+      <span class="dim">${esc(a.note)}${a.rtt_ms != null ? ' · ' + a.rtt_ms + ' ms' : ''}</span>
+    </li>`).join('');
+  const res = $('result');
+  res.className = 'result show ' + (data.success ? 'ok' : 'bad');
+  res.innerHTML = data.success
+    ? `<b>✔ Verified egress:</b> ${esc(data.country)} (${esc(data.country_name)}) via <code>${esc(data.endpoint)}</code>
+       — Cloudflare confirmed <code>loc=${esc(data.country)}</code>, <code>warp=on</code>.`
+    : `<b>✗ No endpoint landed in ${esc(data.country)}</b> within ${data.attempts.length} attempts.
+       On a live host the loop keeps learning: every miss is cached (endpoint → observed loc) for the next run.`;
+};
+
+$('confBtn').onclick = async () => {
+  const cc = selected || 'DE';
+  const data = await j('/api/config?country=' + cc);
+  $('confBox').style.display = 'block';
+  $('confBox').textContent = data.conf;
+  $('profileBox').textContent = data.conf;
+};
+
+boot().catch(e => {
+  document.body.insertAdjacentHTML('afterbegin',
+    `<div style="padding:20px;color:#e74c3c;font-family:monospace">dashboard error: ${esc(e.message)}</div>`);
+});
+</script>
+</body>
+</html>

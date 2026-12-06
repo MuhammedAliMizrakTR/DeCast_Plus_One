@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DeCast One</string>
+    <string name="tagline">Mualiy Labs V3 · Country-selectable WARP</string>
+
+    <!-- Notifications -->
+    <string name="notif_channel_name">VPN connection</string>
+    <string name="notif_channel_desc">Ongoing VPN connection status</string>
+    <string name="notif_connected">Connected — exit: %1$s</string>
+    <string name="notif_connecting">Connecting…</string>
+    <string name="notif_disconnected">Disconnected</string>
+
+    <!-- Actions -->
+    <string name="action_connect">Connect</string>
+    <string name="action_disconnect">Disconnect</string>
+    <string name="action_grant_vpn">Allow VPN permission</string>
+
+    <!-- Tabs -->
+    <string name="tab_home">Home</string>
+    <string name="tab_countries">Countries</string>
+    <string name="tab_endpoints">Endpoints</string>
+    <string name="tab_settings">Settings</string>
+
+    <!-- Home -->
+    <string name="status_disconnected">Disconnected</string>
+    <string name="status_connecting">Connecting</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_verifying">Verifying egress</string>
+    <string name="status_error">Error</string>
+    <string name="exit_country">Exit country</string>
+    <string name="exit_colo">Edge colo</string>
+    <string name="endpoint_used">Endpoint</string>
+    <string name="session_time">Session</string>
+    <string name="traffic_up">Upload</string>
+    <string name="traffic_down">Download</string>
+
+    <!-- Countries -->
+    <string name="countries_title">Choose exit country</string>
+    <string name="countries_fastest">⚡ Fastest</string>
+    <string name="countries_search">Search country…</string>
+    <string name="countries_learned">verified</string>
+    <string name="countries_empty">No verified countries yet.\nRun a scan, then connect to learn your network\'s map.</string>
+
+    <!-- Endpoints -->
+    <string name="endpoints_title">WARP endpoint scan</string>
+    <string name="endpoints_scan">Scan now</string>
+    <string name="endpoints_scanning">Scanning…</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_license">WARP+ license</string>
+    <string name="settings_license_hint">Optional license key</string>
+    <string name="settings_apply">Apply</string>
+    <string name="settings_dns">DNS</string>
+    <string name="settings_mtu">MTU</string>
+    <string name="settings_keepalive">Persistent keepalive (s)</string>
+    <string name="settings_experimental">Experimental prefixes</string>
+    <string name="settings_ipv6">IPv6 endpoints</string>
+    <string name="settings_about">DeCast One 1.0.0 — Mualiy Labs V3</string>
+    <string name="settings_wipe">Erase account &amp; cache</string>
+</resources>

@@ -1,0 +1,9 @@
+DeCast One 1.0.0 — first release 🎉
+
+• Liquid Glass UI (Compose): glass panels, gradient orbs, status ring
+• Full VPN service: VpnService + userspace WireGuard (Noise_IKpsk2)
+• Country selection: rank → verify (/cdn-cgi/trace) → learn loop
+• WARP registration + WARP+ license support
+• Endpoint scanner (148B handshake probes, 54 ports)
+• Colo database with flags
+• Cross-validated protocol implementation (golden vectors + loopback tests)
