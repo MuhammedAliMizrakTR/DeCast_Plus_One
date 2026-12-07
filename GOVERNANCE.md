@@ -39,11 +39,21 @@ eksikse kontrol **kırmızı** kalır ve merge disiplini gereği merge yapılmaz
 - Kural öncesi açılmış/merge edilmiş PR'lar (PR #1–#5) mazidir; yeniden
   incelenmez.
 
-## Onay kanalları (Google AI Studio)
+## Onay kanalı (Google AI Studio) — KARAR (2026-12-06)
 
-Arena'da doğrudan Google AI Studio connector'ü yoktur. İnceleme trafiği:
+**Birincil kanal: ortak GitHub hesabından PR yorumu.** AI Studio incelemesini
+PR'a yorum olarak bırakır:
 
-1. **Google Drive review paketi** (`docs/AI_COLLAB.md` içeriği Drive'a yüklenir;
-   AI Studio dosya üzerine yorum bırakır → Arena `list_comments` ile okur).
-2. **Sahip aktarımı**: AI Studio çıktısı sohbet/PR yorumu olarak iletilir.
-3. (Tercihe bağlı) ortak bir GitHub hesabından PR yorumu.
+- Onay: `LGTM — approval:ai-studio`
+- Değişiklik isteği: `CHANGES REQUESTED — <maddeler>`
+
+Arena bu yorumları `gh pr view` ile okur ve doğrulayınca `approval:ai-studio`
+etiketini ekler. Yedek kanallar: Google Drive doküman yorumu (review paketi
+`docs/AI_COLLAB.md` Drive'da da bulunur) veya sahip aktarımı.
+
+## Bootstrap istisnası (yalnızca bu kural PR'ı)
+
+Kuralı kuran ilk PR, sahip kararıyla (`approve_now`, 2026-12-06) AI Studio
+onayı muaftır — AI Studio kanalı bu PR ile kurulmaktadır. Bundan sonraki
+**tüm** PR'lar tam 3 onaya tabidir. Kural PR'ı merge edildikten sonra `main`
+dalı koruması `three-party-approval` kontrolünü zorunlu kılar.

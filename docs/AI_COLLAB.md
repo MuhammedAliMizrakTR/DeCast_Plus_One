@@ -56,13 +56,16 @@ cihaz ──▶ [ UrbanVPN <ülke> ] ──▶ [ WARP (MASQUE TCP 443) ] ──�
 
 ## İnceleme protokolü (Google AI Studio)
 
+**Kanal (karar 2026-12-06): ortak GitHub hesabından PR yorumu.**
+
 1. İnceleme paketi: bu dosya + PR değişiklik listesi (`git diff main...PR`).
 2. Odak: (a) protokol doğruluğu (WG/MASQUE/HPACK), (b) zincir orkestrasyonu,
    (c) hata yolları/fallback mantığı, (d) gizlilik (UrbanVPN veri toplama riski).
-3. Sonuç formatı (Drive yorumu veya PR yorumu):
+3. Sonuç formatı — PR'a yorum olarak:
    - Onay: `LGTM — approval:ai-studio`
    - Değişiklik isteği: `CHANGES REQUESTED — <maddeler>`
-4. Onay geldiğinde sahip/Arena `approval:ai-studio` etiketini ekler.
+4. Arena yorumu `gh pr view` ile doğrular ve `approval:ai-studio` etiketini ekler.
+   (Yedek: Google Drive doküman yorumu — bu belge Drive'da da paylaşımlıdır.)
 
 ## Sürüm geçmişi
 
