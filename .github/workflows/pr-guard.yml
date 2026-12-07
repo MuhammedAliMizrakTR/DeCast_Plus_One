@@ -1,0 +1,36 @@
+# PR Guard — 3 taraflı onay zorunluluğu (bkz. GOVERNANCE.md)
+name: PR Guard
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled, edited]
+
+permissions:
+  pull-requests: read
+  statuses: write
+
+jobs:
+  three-party-approval:
+    name: three-party-approval
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check three approval labels
+        run: |
+          set -uo pipefail
+          echo "PR labels:"
+          jq -r '.pull_request.labels[].name' "$GITHUB_EVENT_PATH" | sort | tee /tmp/labels
+          missing=""
+          for req in "approval:agent" "approval:ai-studio" "approval:maintainer"; do
+            if ! grep -Fxq "$req" /tmp/labels; then
+              missing="$missing $req"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Eksik onay etiketleri / missing approval labels:$missing"
+            echo "Kural (GOVERNANCE.md): PR ve merge için 3 taraflı onay zorunludur:"
+            echo "  1) Arena Agent     -> approval:agent"
+            echo "  2) Google AI Studio -> approval:ai-studio"
+            echo "  3) Proje sahibi    -> approval:maintainer"
+            exit 1
+          fi
+          echo "✓ 3 taraflı onay tamam (agent + ai-studio + maintainer)"
