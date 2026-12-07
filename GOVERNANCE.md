@@ -30,7 +30,13 @@ toplanmadan **açılmaz** ve **merge edilmez**.
 
 `.github/workflows/pr-guard.yml` her PR'da üç etiketi denetler; biri bile
 eksikse kontrol **kırmızı** kalır ve merge disiplini gereği merge yapılmaz.
-`main` dalı koruması bu kontrolü zorunlu kılar.
+
+**Etkinleştirme durumu (2026-12-06):** PR #10 merge edildi; `pr-guard` iş
+akışının kendisi aktiftir. Sunucu tarafı **dal koruması** (Settings →
+Branches → require status check `three-party-approval`) Arena token'ının
+yetkisi olmadığından **repo sahibi tarafından açılmalıdır**. Açılana kadar
+kural, yazılan disiplin + pr-guard kontrolü ile uygulanır (Arena, kontrol
+kırmızıyken asla merge etmez).
 
 ## İstisnalar
 
@@ -55,5 +61,5 @@ etiketini ekler. Yedek kanallar: Google Drive doküman yorumu (review paketi
 
 Kuralı kuran ilk PR, sahip kararıyla (`approve_now`, 2026-12-06) AI Studio
 onayı muaftır — AI Studio kanalı bu PR ile kurulmaktadır. Bundan sonraki
-**tüm** PR'lar tam 3 onaya tabidir. Kural PR'ı merge edildikten sonra `main`
-dalı koruması `three-party-approval` kontrolünü zorunlu kılar.
+**tüm** PR'lar tam 3 onaya tabidir. (Dal koruması aktivasyonu için bkz.
+"Zorunlu kontrol" bölümü — repo sahibi Settings'ten açmalıdır.)
