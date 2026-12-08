@@ -28,6 +28,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -51,6 +52,7 @@ import com.plus.mualiy.larp.one.ui.screens.SettingsScreen
 import com.plus.mualiy.larp.one.ui.theme.DeCastOneTheme
 import com.plus.mualiy.larp.one.ui.theme.LocalGlass
 import com.plus.mualiy.larp.one.ui.theme.LocalPalette
+import com.plus.mualiy.larp.one.vpn.VpnController
 
 /** Bottom padding that clears the floating navigation bar on every screen. */
 val ScreenBottomPadding = 16.dp
@@ -66,7 +68,12 @@ private val TABS = listOf(
 @Composable
 fun AppRoot(onConnect: (String?) -> Unit, vm: MainViewModel = viewModel()) {
     val ui by vm.ui.collectAsState()
+    val vpnState by VpnController.state.collectAsState()
     var tab by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(vpnState.status) {
+        vm.refresh()
+    }
 
     DeCastOneTheme(mode = ui.themeMode, style = ui.themeStyle) {
         AuroraBackground {

@@ -268,14 +268,16 @@ class LarpVpnService : VpnService() {
         val wantUrban = country != null && mode in setOf("auto", "urban", "proxy")
         val wantUrbanWg = country != null && mode in setOf("auto", "urban")
         val wantUrbanHttps = country != null && mode in setOf("auto", "urban", "proxy")
-        val wantDirectWg = mode in setOf("auto", "wireguard")
-        val wantDirectMasque = mode in setOf("auto", "masque")
+        // Do NOT fall back to direct WARP in "auto" mode when a country is selected:
+        // direct WARP uses the user's local ISP anycast edge instead of the chosen
+        // country. Direct paths only run for "En hızlı WARP" (country == null) or
+        // explicit "wireguard" / "masque" modes.
+        val wantDirectWg = mode == "wireguard" || (mode == "auto" && country == null)
+        val wantDirectMasque = mode == "masque" || (mode == "auto" && country == null)
 
-        if (wantUrbanWg && running.get()) {
-            if (tryUrbanWireGuard(account, country!!)) return true
-        }
-        if (wantUrbanHttps && running.get()) {
-            if (tryUrbanHttps(account, country!!)) return true
+        if (country != null) {
+            if (wantUrbanWg && running.get() && tryUrbanWireGuard(account, country)) return true
+            if (wantUrbanHttps && running.get() && tryUrbanHttps(account, country)) return true
         }
         if (wantDirectWg && running.get()) {
             if (tryDirectWireGuard(account, country, round)) return true
@@ -346,7 +348,9 @@ class LarpVpnService : VpnService() {
             // Straight to the public WARP anycast name. The UrbanVPN exit is
             // already in [country], so Cloudflare's nearest edge is the one we
             // want; there is nothing to search or rank.
-            val targets = withContext(Dispatchers.IO) { WarpTarget.udpTargets() }
+            // Ipv4Udp frames IPv4/UDP only, so filter out IPv6 DNS answers on
+            // dual-stack carriers to avoid silent encapsulation failures.
+            val targets = withContext(Dispatchers.IO) { WarpTarget.udpTargets(ipv4Only = true) }
             if (targets.isEmpty()) {
                 VpnController.log("${WarpTarget.HOST} çözümlenemedi", "warn")
                 return false
@@ -439,7 +443,13 @@ class LarpVpnService : VpnService() {
             }
 
             if (verifyExit(country, "MASQUE over UrbanVPN")) {
-                connected(VpnController.Transport.URBAN_HTTPS, hop.label, null, null, country)
+                connected(
+                    VpnController.Transport.URBAN_HTTPS,
+                    hop.label,
+                    VpnController.state.value.colo,
+                    VpnController.state.value.exitLoc,
+                    country,
+                )
                 return true
             }
             teardownTunnelOnly()
@@ -524,7 +534,10 @@ class LarpVpnService : VpnService() {
                     country,
                 )
                 true
-            } else false
+            } else {
+                teardownTunnelOnly()
+                false
+            }
         } catch (e: Exception) {
             VpnController.log("MASQUE: ${e.message?.take(120)}", "warn")
             false
@@ -548,10 +561,11 @@ class LarpVpnService : VpnService() {
             .setMtu(TUNNEL_MTU)
             .addAddress(account.addressV4, 32)
             .addRoute("0.0.0.0", 0)
-            .addDnsServer(store.dns)
-        // A custom/reachable-DNS assumption is the fastest way to a "connected
-        // but names don't resolve" tunnel; keep Cloudflare as a second resolver.
-        if (store.dns != "1.1.1.1") runCatching { builder.addDnsServer("1.1.1.1") }
+        // Guard against malformed user-entered custom DNS crashing TUN creation.
+        val dnsAdded = runCatching { builder.addDnsServer(store.dns) }.isSuccess
+        if (!dnsAdded || store.dns != "1.1.1.1") {
+            runCatching { builder.addDnsServer("1.1.1.1") }
+        }
         if (account.addressV6.isNotBlank()) {
             runCatching { builder.addAddress(account.addressV6, 128) }
             runCatching { builder.addRoute("::", 0) }
@@ -619,7 +633,9 @@ class LarpVpnService : VpnService() {
         // that used to throw away a perfectly working two-hop tunnel and restart
         // the whole ladder. Accept warp=on and report the observed exit.
         val reachable = trace.loc != null || trace.colo != null || trace.ip != null
-        val ok = trace.warpOn || !reachable
+        // Require warp=on from /cdn-cgi/trace: accepting !reachable previously
+        // marked a blackholed tunnel as CONNECTED even when 1.1.1.1 failed.
+        val ok = trace.warpOn
         if (trace.warpOn) {
             VpnController.log("$what → loc=${trace.loc} colo=${trace.colo} warp=on", "ok")
         } else if (!reachable) {
@@ -793,6 +809,7 @@ class LarpVpnService : VpnService() {
     // -- teardown ----------------------------------------------------------
 
     /** Stops the WARP engine / TUN but leaves an UrbanVPN LinkX hop running. */
+    @Synchronized
     private fun stopWarpOnly() {
         runCatching { engine?.stop() }
         engine = null
@@ -802,6 +819,7 @@ class LarpVpnService : VpnService() {
         tun = null
     }
 
+    @Synchronized
     private fun teardownTunnelOnly() {
         runCatching { engine?.stop() }
         engine = null

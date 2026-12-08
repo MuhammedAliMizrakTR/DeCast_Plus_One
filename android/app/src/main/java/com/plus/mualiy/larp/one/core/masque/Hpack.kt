@@ -204,8 +204,14 @@ object Hpack {
 
     private class Reader(val buf: ByteArray) {
         var pos = 0
-        fun u8(): Int = buf[pos++].toInt() and 0xFF
-        fun bytes(n: Int): ByteArray = buf.copyOfRange(pos, pos + n).also { pos += n }
+        fun u8(): Int {
+            if (pos >= buf.size) throw java.io.IOException("HPACK truncated")
+            return buf[pos++].toInt() and 0xFF
+        }
+        fun bytes(n: Int): ByteArray {
+            if (n < 0 || pos + n > buf.size) throw java.io.IOException("HPACK string truncated: $n")
+            return buf.copyOfRange(pos, pos + n).also { pos += n }
+        }
     }
 
     private fun readInt(r: Reader, first: Int, prefixBits: Int): Int {
@@ -269,7 +275,27 @@ object Hpack {
     fun decode(block: ByteArray): List<Pair<String, String>> {
         val r = Reader(block)
         val dynamic = ArrayDeque<Pair<String, String>>()
+        var maxTableBytes = 4096
+        var tableBytes = 0
         val out = ArrayList<Pair<String, String>>()
+        fun entrySize(pair: Pair<String, String>) =
+            pair.first.toByteArray(Charsets.UTF_8).size + pair.second.toByteArray(Charsets.UTF_8).size + 32
+        fun evict() {
+            while (tableBytes > maxTableBytes && dynamic.isNotEmpty()) {
+                tableBytes -= entrySize(dynamic.removeLast())
+            }
+        }
+        fun addDynamic(pair: Pair<String, String>) {
+            val sz = entrySize(pair)
+            if (sz > maxTableBytes) {
+                dynamic.clear()
+                tableBytes = 0
+                return
+            }
+            tableBytes += sz
+            dynamic.addFirst(pair)
+            evict()
+        }
         fun entry(index: Int): Pair<String, String> = when {
             index in 1..STATIC.size -> STATIC[index - 1]
             index - STATIC.size - 1 in dynamic.indices -> dynamic.elementAt(index - STATIC.size - 1)
@@ -284,13 +310,14 @@ object Hpack {
                 }
                 first and 0x40 != 0 -> {
                     val idx = readInt(r, first, 6)
-                    val (name, value) = if (idx == 0) readString(r) to readString(r)
+                    val pair = if (idx == 0) readString(r) to readString(r)
                         else entry(idx).first to readString(r)
-                    dynamic.addFirst(name to value)
-                    out.add(name to value)
+                    addDynamic(pair)
+                    out.add(pair)
                 }
                 first and 0x20 != 0 -> {
-                    readInt(r, first, 5) // table size update: accepted
+                    maxTableBytes = readInt(r, first, 5).coerceAtLeast(0)
+                    evict()
                 }
                 else -> {
                     val idx = readInt(r, first, 4)

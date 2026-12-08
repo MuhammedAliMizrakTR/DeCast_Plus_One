@@ -38,7 +38,7 @@ sudo wg-quick up ~/.decastone/decastone.conf
 decastone dashboard                 # Mualiy Labs web konsolu
 ```
 
-## 📱 Android Uygulaması — v2.2.2 (`com.plus.mualiy.larp.one`)
+## 📱 Android Uygulaması — v2.3.0 (`com.plus.mualiy.larp.one`)
 
 Tam donanımlı Android istemcisi: **LiquidGlass** (varsayılan) · Material 3 ·
 MiuiX temaları, **tam VPN servisi** (VpnService + kullanıcı uzayı WireGuard

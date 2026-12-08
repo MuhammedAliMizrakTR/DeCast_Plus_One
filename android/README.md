@@ -2,7 +2,7 @@
 
 **LiquidGlass** (varsayılan) · Material 3 · MiuiX temaları; iki katmanlı
 (UrbanVPN → WARP) ülke seçimli VPN.
-Paket: `com.plus.mualiy.larp.one` · minSdk 24 · targetSdk 37 · **v2.2.2 (22002)**
+Paket: `com.plus.mualiy.larp.one` · minSdk 24 · targetSdk 37 · **v2.3.0 (23000)**
 
 ---
 

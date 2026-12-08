@@ -14,10 +14,10 @@ permissions:
 
 env:
   # Fallbacks only — the "Resolve version" step overrides these from Gradle.
-  VERSION_NAME: "2.2.2"
-  VERSION_CODE: "22002"
-  APP_NAME: "DeCastOne-2.2.2-release.apk"
-  RELEASE_TAG: "android-v2.2.2"
+  VERSION_NAME: "2.3.0"
+  VERSION_CODE: "23000"
+  APP_NAME: "DeCastOne-2.3.0-release.apk"
+  RELEASE_TAG: "android-v2.3.0"
 
 jobs:
   android:
@@ -118,6 +118,19 @@ jobs:
           set -o pipefail
           NOTES=$(cat <<EOF
           DeCast One Android **v${VERSION_NAME}** — paket: com.plus.mualiy.larp.one
+
+          ### 2.3.0 — Çift Hop Kararlılık, Rekey & 82 Ülke Onarımı
+          - **WireGuard & LinkX Rekey Düzeltmesi:** WARP (`Engine`) ve UrbanVPN LinkX (`UrbanWgTunnel`)
+            120/180 sn yeniden anahtarlama sırasında artık aktif oturum indeksini ezmiyor;
+            eski/yeni oturum geçişi ve 180 sn sonunda yenilenemeyen tünellerin otomatik tespiti eklendi.
+          - **Ülke Bütünlüğü & IPv4 Kapsülleme:** Seçili ülke varken sessizce yerel doğrudan
+            WARP'a sızma engellendi; LinkX içi `engage.cloudflareclient.com` DNS çözümü
+            `ipv4Only` yapıldı ve `Ipv4Udp` DF biti temizlenerek MTU düşmeleri önlendi.
+          - **MASQUE HTTP/2 & UrbanVPN Dayanıklılığı:** H2 `TYPE_CONTINUATION` (`0x9`),
+            kapsül yeniden birleştirme (`Capsule.StreamDecoder`), canlı akış kapanış takibi,
+            `401/403` token yenileme ve ülke başına 3 adaya kadar sunucu yedekleme eklendi.
+          - **82 Ülke & Arayüz:** `KG` ve `PR` eklendi, Ülkeler ekranına doğrudan WARP dönüşü
+            eklendi, Ayarlar'a `proxy` (UrbanVPN HTTPS + MASQUE 443) stratejisi açıldı.
 
           ### 2.2 — daha doğrudan, daha sakin
           - WARP artık **tek anycast adı**: engage.cloudflareclient.com. Uç nokta taraması,
@@ -238,8 +251,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Check if Python reference suite exists
+        id: pycheck
+        run: echo "exists=$( [ -d tests ] && echo true || echo false )" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
+        if: steps.pycheck.outputs.exists == 'true'
         with:
           python-version: "3.11"
-      - run: pip install cryptography requests fastapi "uvicorn[standard]" pytest httpx
-      - run: python -m pytest tests/ -q
+      - if: steps.pycheck.outputs.exists == 'true'
+        run: pip install cryptography requests fastapi "uvicorn[standard]" pytest httpx
+      - if: steps.pycheck.outputs.exists == 'true'
+        run: python -m pytest tests/ -q

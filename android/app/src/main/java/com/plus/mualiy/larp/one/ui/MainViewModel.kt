@@ -131,7 +131,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 store.wipe()
+                store.targetCountry = null
             }
+            com.plus.mualiy.larp.one.vpn.VpnController.hardReset()
             _ui.value = _ui.value.copy(message = "Hesap ve önbellek silindi")
             refresh()
         }
@@ -171,6 +173,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setDns(dns: String) {
         store.dns = dns.trim().ifBlank { "1.1.1.1" }
+        refresh()
+    }
+
+    fun setTargetCountry(country: String?) {
+        store.targetCountry = country?.uppercase()
         refresh()
     }
 

@@ -78,7 +78,7 @@ object UrbanApi {
         val allowedIps: String,
     )
 
-    class UrbanApiException(message: String) : Exception(message)
+    class UrbanApiException(message: String, val status: Int = 0) : Exception(message)
 
     /** True when the vendor reports its WireGuard backend as down (503). */
     fun isBackendDown(e: Throwable?): Boolean {
@@ -157,10 +157,22 @@ object UrbanApi {
     /** Cached server list so the picker and the service agree without extra calls. */
     fun servers(): List<Server> = synchronized(lock) {
         if (cachedServers.isNotEmpty()) return cachedServers
-        val token = securityToken()
-        val list = listServers(token.value)
+        val list = withAuthRetry { token -> listServers(token.value) }
         if (list.isNotEmpty()) cachedServers = list
         return list
+    }
+
+    private inline fun <T> withAuthRetry(block: (Token) -> T): T {
+        val first = securityToken()
+        return try {
+            block(first)
+        } catch (e: UrbanApiException) {
+            if (e.status == 401 || e.status == 403) {
+                block(securityToken(force = true))
+            } else {
+                throw e
+            }
+        }
     }
 
     /** Pure JSON → servers projection (unit-testable without the network). */
@@ -193,13 +205,20 @@ object UrbanApi {
         return out
     }
 
-    /** First server of the requested country (prefix match as a fallback). */
-    fun pickServer(servers: List<Server>, iso2: String): Server? {
+    /** All candidate servers for the requested country (exact match first, IP-bearing first). */
+    fun pickServers(servers: List<Server>, iso2: String): List<Server> {
         val code = iso2.uppercase()
-        return servers.firstOrNull { it.countryIso2 == code && it.ip.isNotBlank() }
-            ?: servers.firstOrNull { it.countryIso2 == code }
-            ?: servers.firstOrNull { it.countryIso2.startsWith(code) }
+        val exact = servers.filter { it.countryIso2 == code }
+        if (exact.isNotEmpty()) {
+            return exact.sortedByDescending { it.ip.isNotBlank() }
+        }
+        return servers.filter { it.countryIso2.startsWith(code) }
+            .sortedByDescending { it.ip.isNotBlank() }
     }
+
+    /** First server of the requested country (prefix match as a fallback). */
+    fun pickServer(servers: List<Server>, iso2: String): Server? =
+        pickServers(servers, iso2).firstOrNull()
 
     // -- WireGuard peer exchange -------------------------------------------
 
@@ -217,11 +236,12 @@ object UrbanApi {
 
     /** Registers a free WireGuard peer and returns the ready-to-dial config. */
     fun registerPeer(countryIso2: String, keys: com.plus.mualiy.larp.one.core.crypto.Crypto.KeyPair): WireGuardConfig {
-        val token = securityToken()
         val body = JSONObject()
             .put("clientPublicKey", keys.publicKey.toB64())
             .put("wg", JSONObject().put("country", countryIso2.uppercase()))
-        val raw = request("POST", AUTH_BASE + WG_REGISTER, body, token.value, rawBody = true)
+        val raw = withAuthRetry { token ->
+            request("POST", AUTH_BASE + WG_REGISTER, body, token.value, rawBody = true)
+        }
         val cfg = parsePeer(raw.optJSONObject("raw") ?: raw, countryIso2)
         return cfg.copy(privateKey = keys.privateKey, publicKey = keys.publicKey)
     }
@@ -486,7 +506,8 @@ object UrbanApi {
             if (status !in 200..299) {
                 throw UrbanApiException(
                     if (status == 503) "UrbanVPN 503: WireGuard Unavailable"
-                    else "Urban API $status: ${text.take(200)}"
+                    else "Urban API $status: ${text.take(200)}",
+                    status = status,
                 )
             }
             if (text.isBlank()) {

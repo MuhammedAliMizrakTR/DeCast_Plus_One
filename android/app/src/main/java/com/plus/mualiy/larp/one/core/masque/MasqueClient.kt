@@ -37,8 +37,10 @@ class MasqueClient(
 
     private var socket: Socket? = null
     private var h2: H2Connection? = null
-    @Volatile var alive = false
-        private set
+    private val connected = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    val alive: Boolean
+        get() = connected.get() && (h2?.closed?.get() == false)
 
     /** Callback for IP packets arriving from the MASQUE tunnel. */
     var onIpPacket: ((ByteArray) -> Unit)? = null
@@ -51,50 +53,62 @@ class MasqueClient(
             s.soTimeout = 0
         }
 
-        val ctx = SSLContext.getInstance("TLS").apply { init(null, null, SecureRandom()) }
-        val ssl = ctx.socketFactory.createSocket(plain, host, port, true) as SSLSocket
-        trySetAlpn(ssl)
-        ssl.soTimeout = 0
-        ssl.startHandshake()
-        val alpn = try {
-            ssl.javaClass.getMethod("getApplicationProtocol").invoke(ssl) as? String
-        } catch (_: Exception) { null }
-        if (alpn != null && alpn.isNotEmpty() && alpn != "h2") {
-            throw java.io.IOException("MASQUE requires HTTP/2, ALPN negotiated: $alpn")
-        }
+        var ssl: SSLSocket? = null
+        var conn: H2Connection? = null
+        try {
+            val ctx = SSLContext.getInstance("TLS").apply { init(null, null, SecureRandom()) }
+            ssl = ctx.socketFactory.createSocket(plain, host, port, true) as SSLSocket
+            trySetAlpn(ssl)
+            ssl.soTimeout = 0
+            ssl.startHandshake()
+            val alpn = try {
+                ssl.javaClass.getMethod("getApplicationProtocol").invoke(ssl) as? String
+            } catch (_: Exception) { null }
+            if (alpn != null && alpn.isNotEmpty() && alpn != "h2") {
+                throw java.io.IOException("MASQUE requires HTTP/2, ALPN negotiated: $alpn")
+            }
 
-        val conn = H2Connection(DataInputStream(ssl.inputStream), ssl.outputStream)
-        conn.onData(1) { payload ->
-            for (c in Capsule.decodeAll(payload)) {
-                if (c.type == Capsule.TYPE_DATAGRAM && c.payload.isNotEmpty()) {
-                    onIpPacket?.invoke(c.payload)
+            val decoder = Capsule.StreamDecoder()
+            conn = H2Connection(DataInputStream(ssl.inputStream), ssl.outputStream)
+            conn.onStreamClose = { streamId ->
+                if (streamId == 1) close()
+            }
+            conn.onData(1) { payload ->
+                for (c in decoder.feed(payload)) {
+                    if (c.type == Capsule.TYPE_DATAGRAM && c.payload.isNotEmpty()) {
+                        onIpPacket?.invoke(c.payload)
+                    }
                 }
             }
-        }
-        conn.start()
+            conn.start()
 
-        val headers = listOf(
-            ":method" to "CONNECT",
-            ":protocol" to "connect-ip",
-            ":scheme" to "https",
-            ":authority" to "$host:$port",
-            ":path" to "/",
-            "authorization" to "Bearer $authToken",
-            "cf-client-version" to CLIENT_VERSION,
-            "capsule-protocol" to "?1",           // RFC 9484 CONNECT-IP
-            "user-agent" to USER_AGENT,
-        )
-        conn.sendHeaders(1, headers)
-        val resp = conn.awaitHeaders(20_000)
-        val status = resp.firstOrNull { it.first == ":status" }?.second ?: "0"
-        if (status != "200") {
-            conn.close()
-            throw java.io.IOException("MASQUE CONNECT-IP rejected: :status $status")
-        }
+            val headers = listOf(
+                ":method" to "CONNECT",
+                ":protocol" to "connect-ip",
+                ":scheme" to "https",
+                ":authority" to "$host:$port",
+                ":path" to "/",
+                "authorization" to "Bearer $authToken",
+                "cf-client-version" to CLIENT_VERSION,
+                "capsule-protocol" to "?1",           // RFC 9484 CONNECT-IP
+                "user-agent" to USER_AGENT,
+            )
+            conn.sendHeaders(1, headers)
+            val resp = conn.awaitHeaders(20_000)
+            val status = resp.firstOrNull { it.first == ":status" }?.second ?: "0"
+            if (status != "200") {
+                throw java.io.IOException("MASQUE CONNECT-IP rejected: :status $status")
+            }
 
-        h2 = conn
-        socket = ssl
-        alive = true
+            h2 = conn
+            socket = ssl
+            connected.set(true)
+        } catch (e: Exception) {
+            runCatching { conn?.close() }
+            runCatching { ssl?.close() }
+            runCatching { plain.close() }
+            throw e
+        }
     }
 
     /** Encapsulate one IP packet into a DATAGRAM capsule on the CONNECT stream. */
@@ -104,7 +118,7 @@ class MasqueClient(
     }
 
     fun close() {
-        alive = false
+        connected.set(false)
         runCatching { h2?.close() }
         runCatching { socket?.close() }
         h2 = null

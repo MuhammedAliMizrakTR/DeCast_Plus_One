@@ -43,9 +43,11 @@ class AccountStore(context: Context) {
     private val cacheFile = File(dir, "endpoint_cache.json")
     private val prefs = context.getSharedPreferences("larp_settings", Context.MODE_PRIVATE)
 
+    private val fileLock = Any()
+
     // -- account ------------------------------------------------------------
 
-    fun saveAccount(reg: WarpApi.Registration) {
+    fun saveAccount(reg: WarpApi.Registration) = synchronized(fileLock) {
         val json = JSONObject()
             .put("device_id", reg.deviceId)
             .put("token", reg.token)
@@ -60,7 +62,7 @@ class AccountStore(context: Context) {
         accountFile.writeText(json.toString())
     }
 
-    fun loadAccount(): Account? {
+    fun loadAccount(): Account? = synchronized(fileLock) {
         if (!accountFile.exists()) return null
         return try {
             val json = JSONObject(accountFile.readText())
@@ -80,23 +82,25 @@ class AccountStore(context: Context) {
     }
 
     fun updateLicense(license: String, warpPlus: Boolean, accountType: String) {
-        val acc = loadAccount() ?: return
-        saveAccount(
-            WarpApi.Registration(
-                acc.deviceId, acc.token, acc.privateKey, acc.publicKey, acc.clientId,
-                acc.addressV4, acc.addressV6, accountType, warpPlus, license,
+        synchronized(fileLock) {
+            val acc = loadAccount() ?: return
+            saveAccount(
+                WarpApi.Registration(
+                    acc.deviceId, acc.token, acc.privateKey, acc.publicKey, acc.clientId,
+                    acc.addressV4, acc.addressV6, accountType, warpPlus, license,
+                )
             )
-        )
+        }
     }
 
-    fun wipe() {
+    fun wipe() = synchronized(fileLock) {
         accountFile.delete()
         cacheFile.delete()
     }
 
     // -- endpoint cache -----------------------------------------------------
 
-    fun loadEndpointCache(): Map<String, CacheEntry> {
+    fun loadEndpointCache(): Map<String, CacheEntry> = synchronized(fileLock) {
         if (!cacheFile.exists()) return emptyMap()
         return try {
             val arr = JSONArray(cacheFile.readText())
@@ -107,9 +111,9 @@ class AccountStore(context: Context) {
                     endpoint = e.getString("endpoint"),
                     alive = e.optBoolean("alive", false),
                     rttMs = if (e.has("rtt_ms") && !e.isNull("rtt_ms")) e.getDouble("rtt_ms") else null,
-                    replyKind = e.optString("reply_kind", null),
-                    colo = e.optString("colo", null),
-                    loc = e.optString("loc", null),
+                    replyKind = e.optString("reply_kind", "").ifBlank { null },
+                    colo = e.optString("colo", "").ifBlank { null },
+                    loc = e.optString("loc", "").ifBlank { null },
                     warpOn = if (e.has("warp_on") && !e.isNull("warp_on")) e.getBoolean("warp_on") else null,
                     observedAt = e.optLong("observed_at", 0L),
                 )
@@ -266,7 +270,7 @@ class AccountStore(context: Context) {
     }
 
     /** Drops only the WARP identity so the next connect registers a new key. */
-    fun clearAccount() {
+    fun clearAccount() = synchronized(fileLock) {
         accountFile.delete()
     }
 

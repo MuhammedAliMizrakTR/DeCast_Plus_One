@@ -28,6 +28,7 @@ class H2Connection(
         const val TYPE_PING = 0x6
         const val TYPE_GOAWAY = 0x7
         const val TYPE_WINDOW_UPDATE = 0x8
+        const val TYPE_CONTINUATION = 0x9
 
         const val FLAG_END_STREAM = 0x1
         const val FLAG_END_HEADERS = 0x4
@@ -126,10 +127,15 @@ class H2Connection(
                 headerQueue.offer(Hpack.decode(block))
             }
             TYPE_DATA -> {
-                dataListener[f.streamId]?.invoke(f.payload)
-                // replenish flow control generously
-                send(TYPE_WINDOW_UPDATE, 0, 0, windowUpdate(f.payload.size))
-                send(TYPE_WINDOW_UPDATE, 0, f.streamId, windowUpdate(f.payload.size))
+                if (f.payload.isNotEmpty()) {
+                    dataListener[f.streamId]?.invoke(f.payload)
+                    // replenish flow control generously
+                    send(TYPE_WINDOW_UPDATE, 0, 0, windowUpdate(f.payload.size))
+                    send(TYPE_WINDOW_UPDATE, 0, f.streamId, windowUpdate(f.payload.size))
+                }
+                if (f.flags and FLAG_END_STREAM != 0) {
+                    onStreamClose?.invoke(f.streamId)
+                }
             }
             TYPE_RST_STREAM -> {
                 onStreamClose?.invoke(f.streamId)
@@ -150,7 +156,7 @@ class H2Connection(
             val flags = h[4].toInt() and 0xFF
             val payload = ByteArray(len)
             if (len > 0) input.readFully(payload)
-            if (type != TYPE_HEADERS) continue
+            if (type != TYPE_CONTINUATION) continue
             block += payload
             if (flags and FLAG_END_HEADERS != 0) return block
         }
@@ -218,7 +224,7 @@ class H2Connection(
 
     private fun applyWindowUpdate(streamId: Int, payload: ByteArray) {
         if (payload.size < 4) return
-        val delta = ((payload[0].toLong() and 0xFF) shl 24) or
+        val delta = ((payload[0].toLong() and 0x7F) shl 24) or
             ((payload[1].toLong() and 0xFF) shl 16) or
             ((payload[2].toLong() and 0xFF) shl 8) or
             (payload[3].toLong() and 0xFF)

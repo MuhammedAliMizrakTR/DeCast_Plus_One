@@ -1,10 +1,9 @@
 package com.plus.mualiy.larp.one.core.net
 
 /**
- * The fixed 2.0 country list — **exactly 80** destinations served by the
- * UrbanVPN network (vendor's published server locations, 82 entries minus
- * Puerto Rico and Kyrgyzstan). The chain mode connects hop 1 (UrbanVPN) and
- * hop 2 (WARP) to the same country, so this list *is* the exit catalogue.
+ * The full 82-country UrbanVPN catalogue (vendor's published server locations,
+ * including Kyrgyzstan and Puerto Rico). The chain mode connects hop 1 (UrbanVPN)
+ * and hop 2 (WARP) to the same country, so this list *is* the exit catalogue.
  */
 object UrbanCountries {
 
@@ -49,6 +48,7 @@ object UrbanCountries {
         Entry("JP", "Japan"),
         Entry("JO", "Jordan"),
         Entry("KZ", "Kazakhstan"),
+        Entry("KG", "Kyrgyzstan"),
         Entry("LV", "Latvia"),
         Entry("LT", "Lithuania"),
         Entry("LU", "Luxembourg"),
@@ -68,6 +68,7 @@ object UrbanCountries {
         Entry("PH", "Philippines"),
         Entry("PL", "Poland"),
         Entry("PT", "Portugal"),
+        Entry("PR", "Puerto Rico"),
         Entry("QA", "Qatar"),
         Entry("RO", "Romania"),
         Entry("RU", "Russia"),

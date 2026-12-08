@@ -69,6 +69,13 @@ class Engine(
         const val TUNNEL_MTU = 1280
     }
 
+    private class ActiveSession(
+        val session: Handshake.TransportSession,
+        val localIndex: Int,
+        val remoteIndex: Int,
+        val bornAt: Long,
+    )
+
     @Volatile var state: State = State.Handshaking
         private set
     val stats = Stats()
@@ -77,14 +84,14 @@ class Engine(
     private var tunIn: FileInputStream? = null
     private var tunOut: FileOutputStream? = null
 
-    private var pending: Handshake.PendingInitiation? = null
-    private var session: Handshake.TransportSession? = null
-    private var sessionBornAt = 0L
+    private val handshakeLock = Any()
+    @Volatile private var pending: Handshake.PendingInitiation? = null
+    @Volatile private var pendingLocalIndex = 0
+    @Volatile private var activeSession: ActiveSession? = null
+    @Volatile private var previousSession: ActiveSession? = null
     @Volatile private var lastTxAt = 0L
-    private var lastInitiationAt = 0L
-    private var handshakeAttempts = 0
-    private var localIndex = 0   // our handshake sender index
-    private var remoteIndex = 0  // peer's handshake sender index
+    @Volatile private var lastInitiationAt = 0L
+    @Volatile private var handshakeAttempts = 0
 
     private var udpJob: Job? = null
     private var tunJob: Job? = null
@@ -108,15 +115,18 @@ class Engine(
         scope.launch(Dispatchers.IO) { initiateHandshake() }
     }
 
-    fun stop() {
+    fun stop(preserveError: Boolean = false) {
         if (!running.compareAndSet(true, false)) return
-        state = State.Stopped
+        if (!preserveError || state !is State.Error) {
+            state = State.Stopped
+        }
         udpJob?.cancel(); tunJob?.cancel(); timerJob?.cancel()
         runCatching { transport?.close() }
         runCatching { tunIn?.close() }
         runCatching { tunOut?.close() }
         transport = null
-        session = null
+        activeSession = null
+        previousSession = null
         pending = null
     }
 
@@ -142,16 +152,19 @@ class Engine(
 
     private fun initiateHandshake() {
         val t = transport ?: return
-        if (!t.isOpen) return
+        if (!t.isOpen || !running.get()) return
         runCatching {
-            val (init, pendingState) = Handshake.createInitiationWithState(
-                localStatic = config.localKeys,
-                remoteStatic = config.remoteStatic,
-                psk = config.psk,
-            )
-            pending = pendingState
-            localIndex = init.senderIndex
-            lastInitiationAt = System.currentTimeMillis()
+            val (init, pendingState) = synchronized(handshakeLock) {
+                Handshake.createInitiationWithState(
+                    localStatic = config.localKeys,
+                    remoteStatic = config.remoteStatic,
+                    psk = config.psk,
+                ).also { (res, pend) ->
+                    pending = pend
+                    pendingLocalIndex = res.senderIndex
+                    lastInitiationAt = System.currentTimeMillis()
+                }
+            }
             t.send(init.packet)
         }
     }
@@ -165,14 +178,20 @@ class Engine(
                 // Cookie reply = endpoint rate-limiting; back off and retry.
                 scope.launch(Dispatchers.IO) {
                     delay(2_000)
-                    if (running.get() && session == null) initiateHandshake()
+                    if (running.get() && activeSession == null) initiateHandshake()
                 }
             }
         }
     }
 
     private fun handleResponse(data: ByteArray) {
-        val pend = pending ?: return
+        if (data.size < Handshake.RESPONSE_LEN) return
+        val receiverIndex = Handshake.u32(data, 8)
+        val pend = synchronized(handshakeLock) {
+            val p = pending ?: return
+            if (receiverIndex != pendingLocalIndex) return
+            p
+        }
         val consumed = Handshake.consumeResponse(
             packet = data,
             localStatic = config.localKeys,
@@ -181,24 +200,42 @@ class Engine(
             handshakeHash = pend.hash,
             psk = config.psk,
         ) ?: return
-        remoteIndex = Handshake.u32(data, 4) // peer's sender index
-        session = consumed.session
-        sessionBornAt = System.currentTimeMillis()
+
+        val newActive = ActiveSession(
+            session = consumed.session,
+            localIndex = pend.senderIndex,
+            remoteIndex = Handshake.u32(data, 4), // peer's sender index
+            bornAt = System.currentTimeMillis(),
+        )
+        synchronized(handshakeLock) {
+            // Retain the old keypair briefly for in-flight packets during rekey;
+            // keep localIndex isolated from pendingLocalIndex so rekey initiation
+            // never drops packets belonging to the active session.
+            previousSession = activeSession
+            activeSession = newActive
+            pending = null
+            handshakeAttempts = 0
+        }
         lastTxAt = 0L
-        handshakeAttempts = 0
         stats.handshakes.incrementAndGet()
         state = State.Connected
-        pending = null
     }
 
     private fun handleTransport(data: ByteArray) {
         if (data.size < Handshake.TRANSPORT_HEADER) return
-        val sess = session ?: return
-        if (Handshake.u32(data, 4) != localIndex) return
+        val rxIndex = Handshake.u32(data, 4)
+        val matched = when {
+            activeSession?.localIndex == rxIndex -> activeSession
+            previousSession?.localIndex == rxIndex -> previousSession
+            else -> null
+        } ?: return
+
         var counter = 0L
         for (i in 0 until 8) counter = counter or ((data[8 + i].toLong() and 0xFF) shl (8 * i))
-        val plaintext = sess.open(counter, data.copyOfRange(Handshake.TRANSPORT_HEADER, data.size))
-            ?: return
+        val plaintext = matched.session.open(
+            counter,
+            data.copyOfRange(Handshake.TRANSPORT_HEADER, data.size),
+        ) ?: return
         stats.rxBytes.addAndGet(data.size.toLong())
         if (plaintext.isEmpty()) return // keepalive
         try {
@@ -216,11 +253,11 @@ class Engine(
             try {
                 val len = tunIn?.read(buf) ?: break
                 if (len <= 0) continue
-                val sess = session ?: continue
-                val (counter, ct) = sess.seal(buf.copyOf(len))
+                val active = activeSession ?: continue
+                val (counter, ct) = active.session.seal(buf.copyOf(len))
                 val out = ByteArray(Handshake.TRANSPORT_HEADER + ct.size)
                 out[0] = Handshake.MSG_TRANSPORT.toByte()
-                Handshake.putU32(out, 4, remoteIndex)
+                Handshake.putU32(out, 4, active.remoteIndex)
                 for (i in 0 until 8) out[8 + i] = ((counter ushr (8 * i)) and 0xFF).toByte()
                 System.arraycopy(ct, 0, out, Handshake.TRANSPORT_HEADER, ct.size)
                 transport?.send(out)
@@ -239,39 +276,41 @@ class Engine(
         while (running.get() && scope.isActive) {
             delay(1_000)
             val now = System.currentTimeMillis()
-            val sess = session
+            val active = activeSession
 
-            if (sess == null) {
+            if (active == null) {
                 if (now - lastInitiationAt >= REKEY_TIMEOUT_MS) {
                     if (handshakeAttempts < MAX_HANDSHAKE_ATTEMPTS) {
                         handshakeAttempts++
                         initiateHandshake() // fresh ephemeral, like wireguard-go
                     } else {
                         state = State.Error("handshake timeout")
-                        stop()
+                        stop(preserveError = true)
                         return
                     }
                 }
                 continue
             }
 
-            val age = now - sessionBornAt
-            if (age > REJECT_AFTER_MS || sess.sendCounter > REKEY_AFTER_MESSAGES) {
+            val age = now - active.bornAt
+            if (age > REJECT_AFTER_MS || active.session.sendCounter > REKEY_AFTER_MESSAGES) {
                 state = State.Handshaking
-                session = null
+                activeSession = null
+                previousSession = null
                 handshakeAttempts = 0
                 initiateHandshake()
                 continue
             }
             if (age > REKEY_AFTER_MS && now - lastInitiationAt >= REKEY_TIMEOUT_MS) {
-                initiateHandshake() // negotiate a fresh session while the old one still works
+                // Negotiate a fresh session while activeSession keeps forwarding.
+                initiateHandshake()
             }
 
             if (config.keepaliveSeconds > 0 && now - lastTxAt >= config.keepaliveSeconds * 1000L) {
-                val (counter, ct) = sess.seal(ByteArray(0))
+                val (counter, ct) = active.session.seal(ByteArray(0))
                 val out = ByteArray(Handshake.TRANSPORT_HEADER + ct.size)
                 out[0] = Handshake.MSG_TRANSPORT.toByte()
-                Handshake.putU32(out, 4, remoteIndex)
+                Handshake.putU32(out, 4, active.remoteIndex)
                 for (i in 0 until 8) out[8 + i] = ((counter ushr (8 * i)) and 0xFF).toByte()
                 System.arraycopy(ct, 0, out, Handshake.TRANSPORT_HEADER, ct.size)
                 transport?.send(out)

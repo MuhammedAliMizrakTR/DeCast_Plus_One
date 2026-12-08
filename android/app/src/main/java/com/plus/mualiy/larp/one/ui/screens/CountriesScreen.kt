@@ -131,6 +131,63 @@ fun CountriesScreen(
             Spacer(Modifier.height(14.dp))
         }
 
+        if (filter == Filter.ALL && query.isBlank()) {
+            item(key = "__direct_fastest__") {
+                val active = state.country == null && (state.isConnected || state.isBusy)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable(
+                            interactionSource = MutableInteractionSource(),
+                            indication = null,
+                        ) {
+                            vm.setTargetCountry(null)
+                            onConnect(null)
+                            onConnected()
+                        }
+                        .background(
+                            when {
+                                active -> pal.accent.copy(alpha = 0.14f)
+                                glass.enabled -> glass.fillTop.copy(alpha = 0.55f)
+                                else -> MaterialTheme.colorScheme.surfaceContainer
+                            }
+                        )
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("🌐", fontSize = 21.sp)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "En hızlı WARP (Doğrudan)",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "UrbanVPN olmadan en yakın Cloudflare çıkışı",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(9.dp))
+            }
+        }
+
         if (sorted.isEmpty()) {
             item {
                 Box(

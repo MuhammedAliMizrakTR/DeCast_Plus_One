@@ -73,28 +73,32 @@ object UrbanHop {
         onAttempt: ((String) -> Unit)? = null,
     ): HopConnection {
         val servers = UrbanApi.servers()
-        val server = UrbanApi.pickServer(servers, iso2)
-            ?: throw UrbanApi.UrbanApiException("UrbanVPN has no server in $iso2")
-
-        var lastError: Exception? = null
-        val plainPorts = listOf(server.port).filter { it > 0 && it != 443 }.distinct()
-        val tlsPorts = listOf(443, 8443)
-
-        val plans: List<Triple<Boolean, Int, String>> = when (mode) {
-            Mode.PLAIN -> plainPorts.map { Triple(false, it, "HTTP") } +
-                if (plainPorts.isEmpty()) listOf(Triple(false, 8080, "HTTP")) else emptyList()
-            Mode.TLS -> tlsPorts.map { Triple(true, it, "HTTPS") }
-            Mode.AUTO -> plainPorts.map { Triple(false, it, "HTTP") } +
-                tlsPorts.map { Triple(true, it, "HTTPS") }
+        val candidates = UrbanApi.pickServers(servers, iso2).take(3)
+        if (candidates.isEmpty()) {
+            throw UrbanApi.UrbanApiException("UrbanVPN has no server in $iso2")
         }
 
-        for ((tls, port, label) in plans) {
-            onAttempt?.invoke("$label · ${server.host}:$port")
-            try {
-                return dial(server, iso2, tls, port, protector, timeoutMs)
-            } catch (e: Exception) {
-                lastError = e
-                onAttempt?.invoke("$label reddedildi: ${e.message?.take(60)}")
+        var lastError: Exception? = null
+        val tlsPorts = listOf(443, 8443)
+
+        for (server in candidates) {
+            val plainPorts = listOf(server.port).filter { it > 0 && it != 443 }.distinct()
+            val plans: List<Triple<Boolean, Int, String>> = when (mode) {
+                Mode.PLAIN -> plainPorts.map { Triple(false, it, "HTTP") } +
+                    if (plainPorts.isEmpty()) listOf(Triple(false, 8080, "HTTP")) else emptyList()
+                Mode.TLS -> tlsPorts.map { Triple(true, it, "HTTPS") }
+                Mode.AUTO -> plainPorts.map { Triple(false, it, "HTTP") } +
+                    tlsPorts.map { Triple(true, it, "HTTPS") }
+            }
+
+            for ((tls, port, label) in plans) {
+                onAttempt?.invoke("$label · ${server.host}:$port")
+                try {
+                    return dial(server, iso2, tls, port, protector, timeoutMs)
+                } catch (e: Exception) {
+                    lastError = e
+                    onAttempt?.invoke("$label reddedildi: ${e.message?.take(60)}")
+                }
             }
         }
         throw lastError ?: UrbanApi.UrbanApiException("UrbanVPN CONNECT failed")
@@ -109,18 +113,26 @@ object UrbanHop {
         timeoutMs: Int,
     ): HopConnection {
         // Proxy tokens are per-server and short-lived, so mint one per attempt.
-        val security = UrbanApi.securityToken()
-        val proxyToken = UrbanApi.getProxyToken(security.value, server.signature)
+        val proxyToken = try {
+            UrbanApi.getProxyToken(UrbanApi.securityToken().value, server.signature)
+        } catch (e: UrbanApi.UrbanApiException) {
+            if (e.status == 401 || e.status == 403) {
+                UrbanApi.getProxyToken(UrbanApi.securityToken(force = true).value, server.signature)
+            } else {
+                throw e
+            }
+        }
         val signatureOk = proxyToken.value.isNotBlank()
 
         val raw = Socket()
+        var socket: Socket? = null
         try {
             protector?.protect(raw)
             raw.tcpNoDelay = true
             raw.connect(InetSocketAddress(server.host, proxyPort), timeoutMs)
             raw.soTimeout = timeoutMs
 
-            val socket: Socket = if (tls) {
+            socket = if (tls) {
                 val ctx = SSLContext.getInstance("TLS").apply { init(null, null, null) }
                 (ctx.socketFactory.createSocket(raw, server.host, proxyPort, true) as SSLSocket).apply {
                     soTimeout = timeoutMs
@@ -136,7 +148,7 @@ object UrbanHop {
                 append("Host: $TARGET_HOST:$TARGET_PORT\r\n")
                 append("Proxy-Authorization: Basic $authHeader\r\n")
                 append("Proxy-Connection: Keep-Alive\r\n")
-                append("User-Agent: DeCastOne/2.1\r\n")
+                append("User-Agent: DeCastOne/2.2\r\n")
                 append("\r\n")
             }
             socket.getOutputStream().apply {
@@ -160,6 +172,7 @@ object UrbanHop {
             socket.soTimeout = 0
             return HopConnection(socket, server.copy(countryIso2 = iso2.uppercase()), proxyToken.value, tls, proxyPort)
         } catch (e: Exception) {
+            runCatching { socket?.close() }
             runCatching { raw.close() }
             throw e
         }

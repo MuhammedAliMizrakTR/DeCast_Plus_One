@@ -41,7 +41,9 @@ object Ipv4Udp {
         out[3] = (total and 0xFF).toByte()
         out[4] = 0                                      // identification
         out[5] = 0
-        out[6] = 0x40                                   // don't fragment
+        // Leave DF=0: double-hop WireGuard (inner WG + Ipv4Udp + outer WG)
+        // reaches ~1400B, which exceeds some LTE/PPPoE MTUs if DF is forced.
+        out[6] = 0
         out[7] = 0
         out[8] = ttl.toByte()
         out[9] = PROTO_UDP.toByte()

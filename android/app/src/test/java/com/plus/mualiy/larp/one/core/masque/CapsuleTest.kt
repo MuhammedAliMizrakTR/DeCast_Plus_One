@@ -54,4 +54,25 @@ class CapsuleTest {
         assertEquals(Capsule.TYPE_ROUTE_ADVERTISEMENT, all[1].type)
         assertTrue(all[1].payload.contentEquals(byteArrayOf(9)))
     }
+
+    @Test
+    fun `stream decoder reassembles capsule split across arbitrary chunks`() {
+        val pkt1 = ByteArray(100) { (it + 1).toByte() }
+        val pkt2 = ByteArray(40) { (it + 7).toByte() }
+        val wire = Capsule.encodeDatagram(pkt1) + Capsule.encodeDatagram(pkt2)
+
+        val decoder = Capsule.StreamDecoder()
+        val collected = ArrayList<Capsule.CapsuleData>()
+        var off = 0
+        val chunkSizes = listOf(1, 2, 37, 65, wire.size)
+        for (step in chunkSizes) {
+            if (off >= wire.size) break
+            val end = minOf(wire.size, off + step)
+            collected += decoder.feed(wire.copyOfRange(off, end))
+            off = end
+        }
+        assertEquals(2, collected.size)
+        assertArrayEquals(pkt1, collected[0].payload)
+        assertArrayEquals(pkt2, collected[1].payload)
+    }
 }

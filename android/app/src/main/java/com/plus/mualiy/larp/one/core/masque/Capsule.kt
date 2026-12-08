@@ -74,11 +74,45 @@ object Capsule {
         while (r.remaining > 0) {
             val type = r.read()
             val len = r.read()
-            if (len > r.remaining) throw IOException("capsule truncated")
+            if (len < 0 || len > r.remaining) throw IOException("capsule truncated")
             val data = r.buf.copyOfRange(r.pos, r.pos + len.toInt())
             r.pos += len.toInt()
             out.add(CapsuleData(type, data))
         }
         return out
+    }
+
+    /**
+     * Stateful capsule decoder for HTTP/2 DATA streams where a single capsule
+     * may be split across multiple DATA frames or TLS records.
+     */
+    class StreamDecoder {
+        private var pending = ByteArray(0)
+
+        fun feed(chunk: ByteArray): List<CapsuleData> {
+            val buf = if (pending.isEmpty()) chunk else pending + chunk
+            val out = ArrayList<CapsuleData>()
+            var pos = 0
+            while (pos < buf.size) {
+                val r = VarintReader(buf).apply { this.pos = pos }
+                val type = try {
+                    r.read()
+                } catch (_: IOException) {
+                    break
+                }
+                val len = try {
+                    r.read()
+                } catch (_: IOException) {
+                    break
+                }
+                if (len < 0 || len > 1_048_576L) throw IOException("invalid capsule length: $len")
+                if (r.remaining < len) break
+                val data = buf.copyOfRange(r.pos, r.pos + len.toInt())
+                pos = r.pos + len.toInt()
+                out.add(CapsuleData(type, data))
+            }
+            pending = if (pos < buf.size) buf.copyOfRange(pos, buf.size) else ByteArray(0)
+            return out
+        }
     }
 }

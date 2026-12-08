@@ -3,6 +3,7 @@ package com.plus.mualiy.larp.one.core.urban
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UrbanApiTest {
@@ -51,6 +52,14 @@ class UrbanApiTest {
         assertEquals("sig-de-1", UrbanApi.pickServer(servers, "DE")?.signature)
         assertEquals(null, UrbanApi.pickServer(servers, "XX")) // no servers parsed
         assertEquals(null, UrbanApi.pickServer(servers, "JP"))
+    }
+
+    @Test
+    fun `pickServers returns all candidates for fallback rotation`() {
+        val servers = UrbanApi.parseServers(fixture)
+        val de = UrbanApi.pickServers(servers, "de")
+        assertEquals(listOf("sig-de-1", "sig-de-2"), de.map { it.signature })
+        assertTrue(UrbanApi.pickServers(servers, "JP").isEmpty())
     }
 
     @Test

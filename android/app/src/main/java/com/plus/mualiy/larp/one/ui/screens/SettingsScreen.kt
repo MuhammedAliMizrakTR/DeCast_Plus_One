@@ -59,6 +59,7 @@ import com.plus.mualiy.larp.one.ui.theme.ThemeStyle
 private val STRATEGIES = listOf(
     "auto" to "Otomatik · LinkX → HTTPS → doğrudan",
     "urban" to "Yalnız UrbanVPN (LinkX / HTTPS)",
+    "proxy" to "Yalnız UrbanVPN HTTPS · MASQUE 443",
     "wireguard" to "Yalnız doğrudan WARP · WireGuard",
     "masque" to "Yalnız doğrudan WARP · MASQUE 443",
 )
@@ -444,6 +445,7 @@ private fun ToggleRow(title: String, subtitle: String, checked: Boolean, onChang
 private fun strategyHint(mode: String): String = when (mode) {
     "auto" -> "UrbanVPN LinkX → HTTPS → doğrudan WARP sırayla denenir"
     "urban" -> "Yalnız UrbanVPN zinciri; doğrudan WARP denenmez"
+    "proxy" -> "LinkX atlanır; yalnız UrbanVPN HTTPS + WARP MASQUE 443 kullanılır"
     "wireguard" -> "Yalnız doğrudan WARP WireGuard (UDP 2408)"
     "masque" -> "Yalnız doğrudan WARP MASQUE (TCP 443/TLS)"
     else -> mode

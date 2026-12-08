@@ -8,8 +8,8 @@ import org.junit.Test
 class UrbanCountriesTest {
 
     @Test
-    fun `country count is fixed at exactly 80`() {
-        assertEquals(80, UrbanCountries.ALL.size)
+    fun `country count is fixed at exactly 82`() {
+        assertEquals(82, UrbanCountries.ALL.size)
     }
 
     @Test
@@ -30,7 +30,7 @@ class UrbanCountriesTest {
 
     @Test
     fun `core chain targets are present`() {
-        for (code in listOf("DE", "TR", "US", "GB", "NL", "FR", "JP")) {
+        for (code in listOf("DE", "TR", "US", "GB", "NL", "FR", "JP", "KG", "PR")) {
             assertNotNull("missing $code", UrbanCountries.byIso(code))
         }
     }

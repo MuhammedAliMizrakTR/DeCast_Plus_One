@@ -1,0 +1,7 @@
+2.3.0 — çift hop kararlılık, yeniden anahtarlama (rekey) ve 82 ülke onarımı.
+
+• Çift hop WireGuard oturum ömrü düzeltildi: WARP (120 sn) ve UrbanVPN LinkX (120/180 sn) rekey sırasında aktif oturum indeksi artık ezilmiyor, kesintisiz anahtar yenilemesi ve ölü tünel algılama eklendi.
+• Ülke seçimi sızıntısı giderildi: Seçili ülke varken doğrudan WARP'a sessizce düşme engellendi; trace üzerinden gerçek `warp=on` kanıtı zorunlu hale getirildi.
+• IPv6 / dual-stack ağlarda LinkX içi IPv4/UDP çözümü güçlendirildi (`ipv4Only` hedef çözümü ve `DF=0` kapsülleme).
+• MASQUE HTTP/2 kararlılığı artırıldı: `CONTINUATION` çerçeve desteği, stream kapanış takibi (`END_STREAM`/`GOAWAY`), bölünmüş kapsül birleştirme ve `401/403` token yenilemeli çoklu sunucu yedeği eklendi.
+• 82 ülke listesi (`KG`, `PR` dahil) tamamlandı; Ayarlar'a `proxy` stratejisi ve Ülkeler'e "En hızlı WARP (Doğrudan)" dönüşü eklendi.

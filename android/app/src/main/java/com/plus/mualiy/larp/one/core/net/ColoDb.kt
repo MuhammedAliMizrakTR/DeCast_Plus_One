@@ -76,7 +76,7 @@ object ColoDb {
         "HU" to "Hungary", "ID" to "Indonesia", "IE" to "Ireland", "IL" to "Israel",
         "IN" to "India", "IQ" to "Iraq", "IR" to "Iran", "IS" to "Iceland",
         "IT" to "Italy", "JO" to "Jordan", "JP" to "Japan", "KE" to "Kenya",
-        "KR" to "South Korea", "KW" to "Kuwait", "KZ" to "Kazakhstan", "LB" to "Lebanon",
+        "KG" to "Kyrgyzstan", "KR" to "South Korea", "KW" to "Kuwait", "KZ" to "Kazakhstan", "LB" to "Lebanon",
         "LK" to "Sri Lanka", "LT" to "Lithuania", "LU" to "Luxembourg", "LV" to "Latvia",
         "MA" to "Morocco", "MN" to "Mongolia", "MX" to "Mexico", "MY" to "Malaysia",
         "NG" to "Nigeria", "NL" to "Netherlands", "NO" to "Norway", "NP" to "Nepal",

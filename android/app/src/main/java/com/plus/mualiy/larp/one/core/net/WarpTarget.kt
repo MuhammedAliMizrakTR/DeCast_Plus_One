@@ -1,5 +1,6 @@
 package com.plus.mualiy.larp.one.core.net
 
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 
@@ -31,18 +32,23 @@ object WarpTarget {
     /**
      * Addresses in resolver order. At most [limit] entries are returned so a
      * refused first address costs one quick retry, not a scan.
+     *
+     * Pass [ipv4Only] = true when dialling over [com.plus.mualiy.larp.one.core.urban.UrbanInnerTransport]
+     * because `Ipv4Udp` only frames IPv4 packets; dual-stack carriers often
+     * return IPv6 first, which otherwise fails silently inside the inner tunnel.
      */
-    fun resolve(limit: Int = 2): List<InetAddress> {
+    fun resolve(limit: Int = 2, ipv4Only: Boolean = false): List<InetAddress> {
         val resolved = runCatching { InetAddress.getAllByName(HOST).toList() }
             .getOrDefault(emptyList())
             .filter { !it.isAnyLocalAddress && !it.isLoopbackAddress }
+            .filter { !ipv4Only || it is Inet4Address }
         if (resolved.isNotEmpty()) return resolved.take(limit)
         return ANYCAST_FALLBACK.mapNotNull { ip -> runCatching { InetAddress.getByName(ip) }.getOrNull() }
             .take(limit)
     }
 
-    fun udpTargets(limit: Int = 2): List<InetSocketAddress> =
-        resolve(limit).map { InetSocketAddress(it, WG_PORT) }
+    fun udpTargets(limit: Int = 2, ipv4Only: Boolean = false): List<InetSocketAddress> =
+        resolve(limit, ipv4Only).map { InetSocketAddress(it, WG_PORT) }
 
     fun label(): String = "$HOST:$WG_PORT"
 }

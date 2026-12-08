@@ -87,7 +87,7 @@ class HandshakeVectorTest {
         val ct = Crypto.aeadSeal(key, nonce, "hello warp".toByteArray(), ByteArray(0))
         val pt = Crypto.aeadOpen(key, nonce, ct, ByteArray(0))
         assertNotNull(pt)
-        assertEquals("hello warp", String(pt!!))
+        assertEquals("hello warp", String(pt))
         // tamper → reject
         ct[0] = (ct[0].toInt() xor 1).toByte()
         try {

@@ -47,6 +47,9 @@ class UrbanWgTunnel(
         private const val HANDSHAKE_RETRY_MS = 5_000L
         private const val MAX_HANDSHAKES = 4
         private const val KEEPALIVE_MS = 20_000L
+        private const val REKEY_AFTER_MS = 120_000L
+        private const val REJECT_AFTER_MS = 180_000L
+        private const val REKEY_AFTER_MESSAGES = (1L shl 31)
     }
 
     sealed class State {
@@ -55,6 +58,13 @@ class UrbanWgTunnel(
         data class Failed(val reason: String) : State()
         data object Closed : State()
     }
+
+    private class ActiveSession(
+        val session: Handshake.TransportSession,
+        val localIndex: Int,
+        val remoteIndex: Int,
+        val bornAt: Long,
+    )
 
     @Volatile var state: State = State.Handshaking
         private set
@@ -65,17 +75,18 @@ class UrbanWgTunnel(
     var onInnerUdp: ((String, Int, ByteArray) -> Unit)? = null
 
     private val running = AtomicBoolean(false)
+    private val handshakeLock = Any()
     private var socket: DatagramSocket? = null
     private var pumpJob: Job? = null
     private var timerJob: Job? = null
 
-    private var pending: Handshake.PendingInitiation? = null
-    private var session: Handshake.TransportSession? = null
-    private var remoteIndex = 0
-    private var localIndex = 0
-    private var handshakes = 0
-    private var lastInitiation = 0L
-    private var lastTx = 0L
+    @Volatile private var pending: Handshake.PendingInitiation? = null
+    @Volatile private var pendingLocalIndex = 0
+    @Volatile private var activeSession: ActiveSession? = null
+    @Volatile private var previousSession: ActiveSession? = null
+    @Volatile private var handshakes = 0
+    @Volatile private var lastInitiation = 0L
+    @Volatile private var lastTx = 0L
 
     private val srcIp: String = config.address.substringBefore('/').trim()
     private val psk: ByteArray = decodeKey(config.presharedKey) ?: Handshake.ZERO_PSK
@@ -111,15 +122,18 @@ class UrbanWgTunnel(
     private fun initiate() {
         if (!running.get()) return
         runCatching {
-            val (init, pendingState) = Handshake.createInitiationWithState(
-                localStatic = localKeys,
-                remoteStatic = peerKey,
-                psk = psk,
-            )
-            pending = pendingState
-            localIndex = init.senderIndex
-            lastInitiation = System.currentTimeMillis()
-            send(init.packet)
+            val initPacket = synchronized(handshakeLock) {
+                val (init, pendingState) = Handshake.createInitiationWithState(
+                    localStatic = localKeys,
+                    remoteStatic = peerKey,
+                    psk = psk,
+                )
+                pending = pendingState
+                pendingLocalIndex = init.senderIndex
+                lastInitiation = System.currentTimeMillis()
+                init.packet
+            }
+            send(initPacket)
         }.onFailure { fail("UrbanVPN handshake: ${it.message}") }
     }
 
@@ -151,7 +165,13 @@ class UrbanWgTunnel(
     }
 
     private fun consumeResponse(data: ByteArray) {
-        val pend = pending ?: return
+        if (data.size < Handshake.RESPONSE_LEN) return
+        val receiverIndex = Handshake.u32(data, 8)
+        val pend = synchronized(handshakeLock) {
+            val p = pending ?: return
+            if (receiverIndex != pendingLocalIndex) return
+            p
+        }
         val consumed = Handshake.consumeResponse(
             packet = data,
             localStatic = localKeys,
@@ -160,21 +180,38 @@ class UrbanWgTunnel(
             handshakeHash = pend.hash,
             psk = psk,
         ) ?: return
-        remoteIndex = Handshake.u32(data, 4)
-        session = consumed.session
-        pending = null
-        handshakes = 0
+
+        val next = ActiveSession(
+            session = consumed.session,
+            localIndex = pend.senderIndex,
+            remoteIndex = Handshake.u32(data, 4),
+            bornAt = System.currentTimeMillis(),
+        )
+        synchronized(handshakeLock) {
+            previousSession = activeSession
+            activeSession = next
+            pending = null
+            handshakes = 0
+        }
         lastTx = 0L
         state = State.Up
     }
 
     private fun consumeTransport(data: ByteArray) {
         if (data.size < Handshake.TRANSPORT_HEADER) return
-        val sess = session ?: return
-        if (Handshake.u32(data, 4) != localIndex) return
+        val rxIndex = Handshake.u32(data, 4)
+        val matched = when {
+            activeSession?.localIndex == rxIndex -> activeSession
+            previousSession?.localIndex == rxIndex -> previousSession
+            else -> null
+        } ?: return
+
         var counter = 0L
         for (i in 0 until 8) counter = counter or ((data[8 + i].toLong() and 0xFF) shl (8 * i))
-        val plain = sess.open(counter, data.copyOfRange(Handshake.TRANSPORT_HEADER, data.size)) ?: return
+        val plain = matched.session.open(
+            counter,
+            data.copyOfRange(Handshake.TRANSPORT_HEADER, data.size),
+        ) ?: return
         if (plain.isEmpty()) return // keepalive
         val udp = Ipv4Udp.parse(plain) ?: return
         if (udp.dstPort != localPort) return
@@ -183,14 +220,14 @@ class UrbanWgTunnel(
 
     /** Encapsulates one WARP datagram and ships it through the Urban tunnel. */
     fun sendInnerUdp(dstIp: String, dstPort: Int, payload: ByteArray) {
-        val sess = session ?: return
+        val active = activeSession ?: return
         if (!running.get()) return
         runCatching {
             val inner = Ipv4Udp.build(srcIp, dstIp, localPort, dstPort, payload)
-            val (counter, ct) = sess.seal(inner)
+            val (counter, ct) = active.session.seal(inner)
             val out = ByteArray(Handshake.TRANSPORT_HEADER + ct.size)
             out[0] = Handshake.MSG_TRANSPORT.toByte()
-            Handshake.putU32(out, 4, remoteIndex)
+            Handshake.putU32(out, 4, active.remoteIndex)
             for (i in 0 until 8) out[8 + i] = ((counter ushr (8 * i)) and 0xFF).toByte()
             System.arraycopy(ct, 0, out, Handshake.TRANSPORT_HEADER, ct.size)
             send(out)
@@ -209,7 +246,8 @@ class UrbanWgTunnel(
         while (running.get() && scope.isActive) {
             delay(1_000)
             val now = System.currentTimeMillis()
-            if (session == null) {
+            val active = activeSession
+            if (active == null) {
                 if (now - lastInitiation >= HANDSHAKE_RETRY_MS) {
                     if (handshakes >= MAX_HANDSHAKES) {
                         fail("UrbanVPN did not answer the handshake (DPI/UDP blocked?)")
@@ -218,19 +256,32 @@ class UrbanWgTunnel(
                     handshakes++
                     initiate()
                 }
-            } else if (now - lastTx >= KEEPALIVE_MS) {
-                sendKeepalive()
+                continue
+            }
+
+            // WireGuard peers expire transport keys after 180s (REJECT_AFTER_MS).
+            // Rekey proactively at 120s so long-running LinkX sessions do not die.
+            val age = now - active.bornAt
+            if (age > REJECT_AFTER_MS || active.session.sendCounter > REKEY_AFTER_MESSAGES) {
+                fail("UrbanVPN LinkX session expired before rekey completed")
+                return
+            }
+            if (age > REKEY_AFTER_MS && now - lastInitiation >= HANDSHAKE_RETRY_MS) {
+                handshakes++
+                initiate()
+            }
+            if (now - lastTx >= KEEPALIVE_MS) {
+                sendKeepalive(active)
             }
         }
     }
 
-    private fun sendKeepalive() {
-        val sess = session ?: return
+    private fun sendKeepalive(active: ActiveSession) {
         runCatching {
-            val (counter, ct) = sess.seal(ByteArray(0))
+            val (counter, ct) = active.session.seal(ByteArray(0))
             val out = ByteArray(Handshake.TRANSPORT_HEADER + ct.size)
             out[0] = Handshake.MSG_TRANSPORT.toByte()
-            Handshake.putU32(out, 4, remoteIndex)
+            Handshake.putU32(out, 4, active.remoteIndex)
             for (i in 0 until 8) out[8 + i] = ((counter ushr (8 * i)) and 0xFF).toByte()
             System.arraycopy(ct, 0, out, Handshake.TRANSPORT_HEADER, ct.size)
             send(out)
@@ -256,7 +307,9 @@ class UrbanWgTunnel(
         timerJob?.cancel()
         runCatching { socket?.close() }
         socket = null
-        session = null
+        activeSession = null
+        previousSession = null
+        pending = null
     }
 
     private fun decodeKey(b64: String): ByteArray? {

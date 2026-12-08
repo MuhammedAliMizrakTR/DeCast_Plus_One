@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -111,9 +111,15 @@ fun HomeScreen(
         VpnController.Status.ERROR -> "HATA"
         VpnController.Status.DISCONNECTED -> "HAZIR"
     }
-    val countryCode = state.exitLoc ?: state.country ?: ui.lastCountry
-    val countryName = if (countryCode != null) ColoDb.countryName(countryCode) else "En hızlı WARP"
-    val flag = if (countryCode != null) ColoDb.flag(countryCode) else "🌐"
+    val requestedCode = state.country ?: ui.lastCountry
+    val displayCode = state.exitLoc ?: requestedCode
+    val countryName = when {
+        displayCode != null && requestedCode != null && !displayCode.equals(requestedCode, true) ->
+            "${ColoDb.countryName(requestedCode)} → ${displayCode.uppercase()}"
+        displayCode != null -> ColoDb.countryName(displayCode)
+        else -> "En hızlı WARP"
+    }
+    val flag = if (displayCode != null) ColoDb.flag(displayCode) else "🌐"
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -210,7 +216,7 @@ fun HomeScreen(
                                 if (connected || busy) {
                                     LarpVpnService.stop(context)
                                 } else {
-                                    onConnect(countryCode)
+                                    onConnect(requestedCode)
                                 }
                             },
                         )
@@ -264,7 +270,7 @@ fun HomeScreen(
                         )
                         Spacer(Modifier.width(4.dp))
                         Icon(
-                            Icons.Filled.KeyboardArrowRight,
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = "Ülke seç",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
